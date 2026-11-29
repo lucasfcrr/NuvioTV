@@ -377,6 +377,10 @@ internal fun PlayerRuntimeController.startProgressUpdates() {
                         currentPositionMs = pos,
                         durationMs = playerDuration
                     )
+                    // Fork: re-check IntroDB's fit once the duration is known (see IntroDbFileFit).
+                    if (playerDuration > 0L && playerDuration != skipFitCheckedDurationMs) {
+                        recomputeMergedSkipIntervals()
+                    }
                     val playingNow = view.isPlayingNow()
                     subtitleCueTracker.updateText(view.currentSubtitleText())
                     val cacheBuffering = view.isPausedForCacheNow() || view.isCoreIdleNow()
@@ -534,6 +538,10 @@ internal fun PlayerRuntimeController.startProgressUpdates() {
                     )
                 }
                 checkExoPlaybackOverrun(player, pos, playerDuration)
+                // Fork: IntroDB often arrives before the duration; re-check its fit once it is known.
+                if (playerDuration > 0L && playerDuration != skipFitCheckedDurationMs) {
+                    recomputeMergedSkipIntervals()
+                }
 
                 if (player.isPlaying) {
                     val now = System.currentTimeMillis()

@@ -569,6 +569,8 @@ class PlayerRuntimeController(
     internal var skipIntervals: List<SkipInterval> = emptyList()
     internal var chapterSkipIntervals: List<SkipInterval> = emptyList()
     internal var apiSkipIntervals: List<SkipInterval> = emptyList()
+    /** Fork: duration the IntroDB fit check last ran with (see IntroDbFileFit). */
+    internal var skipFitCheckedDurationMs: Long = -1L
     internal var skipDetectionChapters: List<PlayerChapter> = emptyList()
     internal var skipChaptersComputedForDuration: Long = 0L
     internal var skipIntroEnabled: Boolean = true

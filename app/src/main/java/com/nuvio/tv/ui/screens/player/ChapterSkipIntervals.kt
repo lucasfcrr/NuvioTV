@@ -109,6 +109,36 @@ internal object ChapterSkipIntervals {
     )
 }
 
+/**
+ * Fork: IntroDB times an episode on whatever cut its submitter had (one submission is common). On a
+ * cut that is a little longer or shorter, every segment is shifted: the skip-intro button and the
+ * next-episode card land at the wrong moment. Its credits should end at (or just before) this file's
+ * end; when they don't, none of IntroDB's segments for the episode are used and the configured
+ * threshold takes over. Without an outro, or before the duration is known, there is nothing to check.
+ */
+internal object IntroDbFileFit {
+    /** Credits may end this long before the file's end (a logo card or silence after them). */
+    const val MAX_END_BEFORE_FILE_END_MS = 45_000L
+
+    /** And this far past it (rounding of whole seconds). */
+    const val MAX_END_AFTER_FILE_END_MS = 5_000L
+
+    fun fits(api: List<SkipInterval>, durationMs: Long): Boolean {
+        if (durationMs <= 0L) return true
+        val outros = api.filter {
+            it.provider == "introdb" && it.type in PlayerNextEpisodeRules.OUTRO_SEGMENT_TYPES && it.endTime.isFinite()
+        }
+        if (outros.isEmpty()) return true
+        val outroEndMs = (outros.maxOf { it.endTime } * 1_000.0).toLong()
+        return outroEndMs <= durationMs + MAX_END_AFTER_FILE_END_MS &&
+            outroEndMs >= durationMs - MAX_END_BEFORE_FILE_END_MS
+    }
+
+    /** [api] without IntroDB's segments when they don't fit this file. */
+    fun filter(api: List<SkipInterval>, durationMs: Long): List<SkipInterval> =
+        if (fits(api, durationMs)) api else api.filterNot { it.provider == "introdb" }
+}
+
 internal fun mergeSkipIntervals(
     apiIntervals: List<SkipInterval>,
     chapterIntervals: List<SkipInterval>,

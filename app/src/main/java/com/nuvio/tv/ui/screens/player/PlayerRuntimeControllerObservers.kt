@@ -754,7 +754,19 @@ private fun PlayerRuntimeController.setApiSkipIntervals(api: List<SkipInterval>)
 /** Recompute the merged skipIntervals from chapters (priority) + API (gap-fill). */
 internal fun PlayerRuntimeController.recomputeMergedSkipIntervals() {
     val isMovie = contentType.equals("movie", ignoreCase = true)
-    val merged = mergeSkipIntervals(apiSkipIntervals, chapterSkipIntervals, isMovie = isMovie)
+    // Fork: drop IntroDB when its credits don't end where this file ends (timed on another cut).
+    val durationMs = currentPlaybackDurationMs().takeIf { it > 0L } ?: 0L
+    skipFitCheckedDurationMs = durationMs
+    val api = IntroDbFileFit.filter(apiSkipIntervals, durationMs)
+    if (api.size != apiSkipIntervals.size) {
+        Log.i(
+            "SkipIntro",
+            "IntroDB ignored for $currentVideoId: outro ends at " +
+                "${apiSkipIntervals.filter { it.provider == "introdb" }.maxOfOrNull { it.endTime }?.toInt()}s, " +
+                "file is ${durationMs / 1000}s"
+        )
+    }
+    val merged = mergeSkipIntervals(api, chapterSkipIntervals, isMovie = isMovie)
     if (merged == skipIntervals) return
     skipIntervals = merged
 }
