@@ -13,36 +13,36 @@ class AddressSpaceGovernorTest {
 
     @Test
     fun `in the soft zone the budget steps below what is allocated`() {
-        assertEquals(88L, AddressSpaceGovernor.wouldAllowBudgetMb(s(2_720), 302, 120))
+        assertEquals(88L, AddressSpaceGovernor.wouldAllowBudgetMb(s(2_670), 302, 120))
     }
 
     @Test
     fun `the soft step never goes under the floor or over the configured budget`() {
-        assertEquals(48L, AddressSpaceGovernor.wouldAllowBudgetMb(s(2_720), 302, 60))
-        assertEquals(132L, AddressSpaceGovernor.wouldAllowBudgetMb(s(2_720), 132, 300))
+        assertEquals(48L, AddressSpaceGovernor.wouldAllowBudgetMb(s(2_670), 302, 60))
+        assertEquals(132L, AddressSpaceGovernor.wouldAllowBudgetMb(s(2_670), 132, 300))
     }
 
     @Test
     fun `once reduced it holds until a margin under the soft limit`() {
-        assertEquals(88L, AddressSpaceGovernor.wouldAllowBudgetMb(s(2_650), 302, 80, currentlyReducedToMb = 88))
-        assertEquals(302L, AddressSpaceGovernor.wouldAllowBudgetMb(s(2_600), 302, 80, currentlyReducedToMb = 88))
+        assertEquals(88L, AddressSpaceGovernor.wouldAllowBudgetMb(s(2_610), 302, 80, currentlyReducedToMb = 88))
+        assertEquals(302L, AddressSpaceGovernor.wouldAllowBudgetMb(s(2_590), 302, 80, currentlyReducedToMb = 88))
     }
 
     @Test
     fun `a brief spike over the soft limit is ignored, a sustained one is not`() {
-        val soft = 2_700L
-        val hard = 2_800L
-        // First seconds of a 4K DV start touch 2.7 GB: clamped under the soft limit.
-        assertEquals(2_699L, AddressSpaceGovernor.debounced(s(2_720), 1, soft, hard).vmSizeMb)
-        assertEquals(2_699L, AddressSpaceGovernor.debounced(s(2_720), 2, soft, hard).vmSizeMb)
-        assertEquals(2_720L, AddressSpaceGovernor.debounced(s(2_720), AddressSpaceGovernor.SUSTAIN_SAMPLES, soft, hard).vmSizeMb)
+        val soft = AddressSpaceGovernor.DEFAULT_SOFT_LIMIT_MB
+        val hard = AddressSpaceGovernor.DEFAULT_HARD_LIMIT_MB
+        // Single-sample spike over soft limit is clamped under soft.
+        assertEquals(soft - 1, AddressSpaceGovernor.debounced(s(2_670), 1, soft, hard).vmSizeMb)
+        // Sustained spike (SUSTAIN_SAMPLES = 2) passes through.
+        assertEquals(2_670L, AddressSpaceGovernor.debounced(s(2_670), AddressSpaceGovernor.SUSTAIN_SAMPLES, soft, hard).vmSizeMb)
         // Below the soft limit and past the hard limit pass through untouched.
-        assertEquals(2_640L, AddressSpaceGovernor.debounced(s(2_640), 0, soft, hard).vmSizeMb)
-        assertEquals(2_850L, AddressSpaceGovernor.debounced(s(2_850), 1, soft, hard).vmSizeMb)
+        assertEquals(2_620L, AddressSpaceGovernor.debounced(s(2_620), 0, soft, hard).vmSizeMb)
+        assertEquals(2_740L, AddressSpaceGovernor.debounced(s(2_740), 1, soft, hard).vmSizeMb)
     }
 
     @Test
     fun `past the hard limit it drops to the floor`() {
-        assertEquals(48L, AddressSpaceGovernor.wouldAllowBudgetMb(s(2_850), 302, 250))
+        assertEquals(48L, AddressSpaceGovernor.wouldAllowBudgetMb(s(2_740), 302, 250))
     }
 }

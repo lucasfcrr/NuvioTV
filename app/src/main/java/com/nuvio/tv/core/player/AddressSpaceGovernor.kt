@@ -21,14 +21,16 @@ object AddressSpaceGovernor {
     private const val TAG = "VMGOV"
 
     /**
-     * LIVE since 27/11/2026: it only acts past the soft limit (2.7 GB), which normal 4K DV
-     * (2.6 GB, buffer full) does not reach. A `fork_gov.txt` containing "shadow" turns it back
-     * into log-only, "live soft=.. hard=.." sets test limits.
+     * LIVE since 27/11/2026; tightened 03/12/2026 after a real 32-bit crash at VmPeak 2711 MB
+     * while debounced under soft=2700 (SUSTAIN_SAMPLES=3). Normal 4K DV sits at ~2600-2625 MB,
+     * so soft=2650 / hard=2720 stays out of the way in steady state and acts before 2711 MB.
+     * A `fork_gov.txt` containing "shadow" turns it back into log-only, "live soft=.. hard=.."
+     * sets test limits.
      */
     const val DEFAULT_LIVE = true
 
-    const val DEFAULT_SOFT_LIMIT_MB = 2_700L
-    const val DEFAULT_HARD_LIMIT_MB = 2_800L
+    const val DEFAULT_SOFT_LIMIT_MB = 2_650L
+    const val DEFAULT_HARD_LIMIT_MB = 2_720L
 
     /** Never shrink the buffer budget below this. */
     const val FLOOR_BUDGET_MB = 48L
@@ -37,14 +39,14 @@ object AddressSpaceGovernor {
     private const val SHRINK_STEP_MB = 32L
 
     /**
-     * Back under (soft - this) before the full budget is given back. Small on purpose: 4K Dolby
-     * Vision plays at 2.6 GB with the buffer full, so a wide margin would keep the buffer shrunk
-     * for a whole film after one brief peak (measured on the TV, 27/11).
+     * Back under (soft - this) before the full budget is given back (2650 - 50 = 2600 MB).
+     * Small on purpose: shrinking drops VmSize ~50-80 MB into ~2540-2570 MB so full budget
+     * restores cleanly once pressure passes.
      */
-    private const val RESTORE_MARGIN_MB = 60L
+    private const val RESTORE_MARGIN_MB = 50L
 
     /** Samples (2 s each) VmSize must stay at or above the soft limit before the buffer shrinks. */
-    const val SUSTAIN_SAMPLES = 3
+    const val SUSTAIN_SAMPLES = 2
 
     private const val SAMPLE_INTERVAL_MS = 2_000L
 
@@ -184,16 +186,21 @@ object AddressSpaceGovernor {
         }
         val runtime = Runtime.getRuntime()
         val heapMb = (runtime.totalMemory() - runtime.freeMemory()) / (1024L * 1024L)
+        val pendingTag = if (overSoftSamples in 1 until SUSTAIN_SAMPLES && raw.vmSizeMb < hardLimitMb) {
+            " pending=$overSoftSamples/$SUSTAIN_SAMPLES"
+        } else {
+            ""
+        }
         trace(
-            "zone=$zone vm=${sample.vmSizeMb} peak=${sample.vmPeakMb} heap=$heapMb alloc=$allocatedMb " +
-                "budget=$configuredMb allow=$allow ahead=${bufferedAheadSec}s"
+            "zone=$zone vm=${raw.vmSizeMb} peak=${raw.vmPeakMb} heap=$heapMb alloc=$allocatedMb " +
+                "budget=$configuredMb allow=$allow ahead=${bufferedAheadSec}s$pendingTag"
         )
         val decision = "$zone:$allow"
         if (decision != lastDecision || zone != "OK") {
             Log.i(
                 TAG,
-                "${if (live) "live" else "shadow"} zone=$zone vm=${sample.vmSizeMb}MB peak=${sample.vmPeakMb}MB " +
-                    "alloc=${allocatedMb}MB budget=${configuredMb}MB allow=${allow}MB ahead=${bufferedAheadSec}s"
+                "${if (live) "live" else "shadow"} zone=$zone vm=${raw.vmSizeMb}MB peak=${raw.vmPeakMb}MB " +
+                    "alloc=${allocatedMb}MB budget=${configuredMb}MB allow=${allow}MB ahead=${bufferedAheadSec}s$pendingTag"
             )
             lastDecision = decision
         }
