@@ -277,6 +277,7 @@ class PlayerRuntimeController(
         ?.takeIf { autoSelectedSourceUrl != null }
     internal var sourceFallbackAttempts = sourcesTriedBeforePlayback?.attempts ?: 0
     internal val sourceFallbackTriedKeys = sourcesTriedBeforePlayback?.keys.orEmpty().toMutableSet()
+    internal val sourceFallbackFailedAddonCounts = mutableMapOf<String, Int>()
     internal var sourceFallbackJob: Job? = null
     internal var sourceStartupTimeoutJob: Job? = null
 
