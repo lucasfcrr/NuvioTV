@@ -558,10 +558,11 @@ internal fun PlayerRuntimeController.tryParsingErrorProbeFallback(
             }
             reinitializeCurrentStream(startPaused = paused)
         } else {
-            if (tryRefreshExpiredLinkAfterError(detailedError)) {
+            val httpStatusCode = error.findInvalidResponseCodeException()?.responseCode
+            if (tryRefreshExpiredLinkAfterError(detailedError, httpStatusCode = httpStatusCode)) {
                 return@launch
             }
-            if (tryFallbackToNextSourceAfterError(detailedError)) {
+            if (tryFallbackToNextSourceAfterError(detailedError, httpStatusCode = httpStatusCode)) {
                 return@launch
             }
             if (maybeAutoSwitchInternalPlayerOnStartupError(detailedError = detailedError, allowEngineFailover = allowEngineFailover)) {

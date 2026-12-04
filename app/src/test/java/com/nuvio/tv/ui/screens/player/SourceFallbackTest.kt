@@ -22,7 +22,8 @@ class SourceFallbackTest {
         name: String = "4K",
         url: String? = null,
         infoHash: String? = null,
-        debridResolved: Boolean = false
+        debridResolved: Boolean = false,
+        addonName: String = "Test"
     ) = Stream(
         name = name,
         title = null,
@@ -33,7 +34,7 @@ class SourceFallbackTest {
         fileIdx = null,
         externalUrl = null,
         behaviorHints = null,
-        addonName = "Test",
+        addonName = addonName,
         addonLogo = null,
         debridResolved = debridResolved
     )
@@ -88,6 +89,167 @@ class SourceFallbackTest {
         val regexSettings = settings.copy(streamAutoPlayMode = StreamAutoPlayMode.REGEX_MATCH, streamAutoPlayRegex = "Source 3")
 
         assertEquals(candidates[2], next(candidates, settings = regexSettings))
+    }
+
+    @Test
+    fun singleFailureOnAddonStillTriesNextStreamInSameAddon() {
+        val usenet1 = stream(name = "Usenet 1", url = "https://v2.example.com/u1", addonName = "AIOStreams | Usenet")
+        val usenet2 = stream(name = "Usenet 2", url = "https://v2.example.com/u2", addonName = "AIOStreams | Usenet")
+        val debrid1 = stream(name = "Debrid 1", url = "https://v2.example.com/d1", addonName = "AIOStreams | Debrid")
+
+        val next = nextSourceFallbackCandidate(
+            streams = listOf(usenet1, usenet2, debrid1),
+            settings = settings,
+            installedAddonNames = setOf("AIOStreams | Usenet", "AIOStreams | Debrid"),
+            triedKeys = setOf(usenet1.sourceFallbackKey()),
+            failedAddonName = "AIOStreams | Usenet",
+            failedInfoHash = null,
+            failedAddonCounts = mapOf("AIOStreams | Usenet" to 1)
+        )
+
+        assertEquals(usenet2, next)
+    }
+
+    @Test
+    fun twoFailuresOnSameAddonJumpDirectlyToNextAddon() {
+        val usenet1 = stream(name = "Usenet 1", url = "https://v2.example.com/u1", addonName = "AIOStreams | Usenet")
+        val usenet2 = stream(name = "Usenet 2", url = "https://v2.example.com/u2", addonName = "AIOStreams | Usenet")
+        val usenet3 = stream(name = "Usenet 3", url = "https://v2.example.com/u3", addonName = "AIOStreams | Usenet")
+        val debrid1 = stream(name = "Debrid 1", url = "https://v2.example.com/d1", addonName = "AIOStreams | Debrid")
+
+        val next = nextSourceFallbackCandidate(
+            streams = listOf(usenet1, usenet2, usenet3, debrid1),
+            settings = settings,
+            installedAddonNames = setOf("AIOStreams | Usenet", "AIOStreams | Debrid"),
+            triedKeys = setOf(usenet1.sourceFallbackKey(), usenet2.sourceFallbackKey()),
+            failedAddonName = "AIOStreams | Usenet",
+            failedInfoHash = null,
+            failedAddonCounts = mapOf("AIOStreams | Usenet" to 2)
+        )
+
+        assertEquals(debrid1, next)
+    }
+
+    @Test
+    fun waitsForOtherAddonsWhileLoadingBeforeFallingBackToDeprioritizedAddon() {
+        val usenet1 = stream(name = "Usenet 1", url = "https://v2.example.com/u1", addonName = "AIOStreams | Usenet")
+        val usenet2 = stream(name = "Usenet 2", url = "https://v2.example.com/u2", addonName = "AIOStreams | Usenet")
+        val usenet3 = stream(name = "Usenet 3", url = "https://v2.example.com/u3", addonName = "AIOStreams | Usenet")
+
+        val whileLoading = nextSourceFallbackCandidate(
+            streams = listOf(usenet1, usenet2, usenet3),
+            settings = settings,
+            installedAddonNames = setOf("AIOStreams | Usenet", "AIOStreams | Debrid"),
+            triedKeys = setOf(usenet1.sourceFallbackKey(), usenet2.sourceFallbackKey()),
+            failedAddonName = "AIOStreams | Usenet",
+            failedInfoHash = null,
+            failedAddonCounts = mapOf("AIOStreams | Usenet" to 2),
+            allowDeprioritizedFallback = false
+        )
+        assertNull(whileLoading)
+
+        val afterLoadingDone = nextSourceFallbackCandidate(
+            streams = listOf(usenet1, usenet2, usenet3),
+            settings = settings,
+            installedAddonNames = setOf("AIOStreams | Usenet", "AIOStreams | Debrid"),
+            triedKeys = setOf(usenet1.sourceFallbackKey(), usenet2.sourceFallbackKey()),
+            failedAddonName = "AIOStreams | Usenet",
+            failedInfoHash = null,
+            failedAddonCounts = mapOf("AIOStreams | Usenet" to 2),
+            allowDeprioritizedFallback = true
+        )
+        assertEquals(usenet3, afterLoadingDone)
+    }
+
+    @Test
+    fun manualSecondaryAddonStaysInsideSameAddonWhenCrossAddonDisallowed() {
+        val usenet1 = stream(name = "Usenet 1", url = "https://v2.example.com/u1", addonName = "AIOStreams | Usenet")
+        val dub1 = stream(name = "Dub 1", url = "https://v2.example.com/dub1", addonName = "AIOStreams | Dublados")
+        val dub2 = stream(name = "Dub 2", url = "https://v2.example.com/dub2", addonName = "AIOStreams | Dublados")
+        val manualSettings = PlayerSettings(
+            streamAutoPlayFallbackOnFailure = false,
+            streamAutoPlayMode = StreamAutoPlayMode.MANUAL
+        )
+
+        val next = nextSourceFallbackCandidate(
+            streams = listOf(usenet1, dub1, dub2),
+            settings = manualSettings,
+            installedAddonNames = setOf("AIOStreams | Usenet", "AIOStreams | Dublados"),
+            triedKeys = setOf(dub1.sourceFallbackKey()),
+            failedAddonName = "AIOStreams | Dublados",
+            failedInfoHash = null,
+            failedAddonCounts = mapOf("AIOStreams | Dublados" to 2),
+            allowCrossAddon = false,
+            fallbackFromManualOnHttpError = true
+        )
+        assertEquals(dub2, next)
+
+        val exhausted = nextSourceFallbackCandidate(
+            streams = listOf(usenet1, dub1, dub2),
+            settings = manualSettings,
+            installedAddonNames = setOf("AIOStreams | Usenet", "AIOStreams | Dublados"),
+            triedKeys = setOf(dub1.sourceFallbackKey(), dub2.sourceFallbackKey()),
+            failedAddonName = "AIOStreams | Dublados",
+            failedInfoHash = null,
+            failedAddonCounts = mapOf("AIOStreams | Dublados" to 2),
+            allowCrossAddon = false,
+            fallbackFromManualOnHttpError = true
+        )
+        assertNull(exhausted)
+    }
+
+    @Test
+    fun manualModeHttpFailureJumpsFromPrimaryAddonToNextAddonAfterTwoFailures() {
+        val usenet1 = stream(name = "Usenet 1", url = "https://v2.example.com/u1", addonName = "AIOStreams | Usenet")
+        val usenet2 = stream(name = "Usenet 2", url = "https://v2.example.com/u2", addonName = "AIOStreams | Usenet")
+        val usenet3 = stream(name = "Usenet 3", url = "https://v2.example.com/u3", addonName = "AIOStreams | Usenet")
+        val debrid1 = stream(name = "Debrid 1", url = "https://v2.example.com/d1", addonName = "AIOStreams | Debrid")
+        val manualSettings = PlayerSettings(
+            streamAutoPlayFallbackOnFailure = false,
+            streamAutoPlayMode = StreamAutoPlayMode.MANUAL
+        )
+
+        val next = nextSourceFallbackCandidate(
+            streams = listOf(usenet1, usenet2, usenet3, debrid1),
+            settings = manualSettings,
+            installedAddonNames = setOf("AIOStreams | Usenet", "AIOStreams | Debrid"),
+            triedKeys = setOf(usenet1.sourceFallbackKey(), usenet2.sourceFallbackKey()),
+            failedAddonName = "AIOStreams | Usenet",
+            failedInfoHash = null,
+            failedAddonCounts = mapOf("AIOStreams | Usenet" to 2),
+            allowCrossAddon = true,
+            fallbackFromManualOnHttpError = true
+        )
+
+        assertEquals(debrid1, next)
+    }
+
+    @Test
+    fun startupHttpSourceFailureMatchesOnlyServerAndMissingStatuses() {
+        assertTrue(isStartupHttpSourceFailure(500))
+        assertTrue(isStartupHttpSourceFailure(502))
+        assertTrue(isStartupHttpSourceFailure(503))
+        assertTrue(isStartupHttpSourceFailure(504))
+        assertTrue(isStartupHttpSourceFailure(404))
+        assertTrue(isStartupHttpSourceFailure(410))
+
+        assertFalse(isStartupHttpSourceFailure(null))
+        assertFalse(isStartupHttpSourceFailure(200))
+        assertFalse(isStartupHttpSourceFailure(206))
+        assertFalse(isStartupHttpSourceFailure(401))
+        assertFalse(isStartupHttpSourceFailure(403))
+        assertFalse(isStartupHttpSourceFailure(416))
+        assertFalse(isStartupHttpSourceFailure(429))
+    }
+
+    @Test
+    fun crossAddonAllowedForAutoSelectedAndPrimaryAddonButNotSecondaryManualPick() {
+        val order = listOf("AIOStreams | Usenet", "AIOStreams | Debrid", "AIOStreams | Dublados")
+
+        assertTrue(shouldAllowCrossAddonFallback(isAutoSelected = true, failedAddonName = "AIOStreams | Dublados", installedAddonOrder = order))
+        assertTrue(shouldAllowCrossAddonFallback(isAutoSelected = false, failedAddonName = "AIOStreams | Usenet", installedAddonOrder = order))
+        assertFalse(shouldAllowCrossAddonFallback(isAutoSelected = false, failedAddonName = "AIOStreams | Dublados", installedAddonOrder = order))
+        assertFalse(shouldAllowCrossAddonFallback(isAutoSelected = false, failedAddonName = "AIOStreams | Debrid", installedAddonOrder = order))
     }
 
     private fun next(

@@ -1714,10 +1714,11 @@ internal fun PlayerRuntimeController.initializePlayer(
                         }
 
                         // A link that has likely expired is fetched again before anything else is tried on it.
-                        if (tryRefreshExpiredLinkAfterError(detailedError)) {
+                        val httpStatusCode = usenetResponse?.responseCode
+                        if (tryRefreshExpiredLinkAfterError(detailedError, httpStatusCode = httpStatusCode)) {
                             return
                         }
-                        if (tryFallbackToNextSourceAfterError(detailedError)) {
+                        if (tryFallbackToNextSourceAfterError(detailedError, httpStatusCode = httpStatusCode)) {
                             return
                         }
 

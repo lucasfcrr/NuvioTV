@@ -275,8 +275,8 @@ internal fun PlayerRuntimeController.handleMpvPlaybackError(
             lastPlaybackDiagnosticsForReport.copy(result = "Error: $detailedError")
 
         // A link that has likely expired is fetched again before anything else is tried on it.
-        if (tryRefreshExpiredLinkAfterError(detailedError)) return
-        if (tryFallbackToNextSourceAfterError(detailedError)) return
+        if (tryRefreshExpiredLinkAfterError(detailedError, httpStatusCode = httpCode)) return
+        if (tryFallbackToNextSourceAfterError(detailedError, httpStatusCode = httpCode)) return
 
         val startupFailed = !hasRenderedFirstFrame
         if (startupFailed &&

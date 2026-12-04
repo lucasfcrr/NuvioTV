@@ -29,7 +29,10 @@ internal data class CachedSourceIdentity(
  *
  * Returns `true` when a refresh was started and the error must not be shown yet.
  */
-internal fun PlayerRuntimeController.tryRefreshExpiredLinkAfterError(errorMessage: String): Boolean {
+internal fun PlayerRuntimeController.tryRefreshExpiredLinkAfterError(
+    errorMessage: String,
+    httpStatusCode: Int? = null
+): Boolean {
     val failedUrl = currentStreamUrl
     if (failedUrl.isBlank() || failedUrl.startsWith("torrent://")) return false
     val fromLinkCache = failedUrl == linkCacheSourceUrl
@@ -87,7 +90,7 @@ internal fun PlayerRuntimeController.tryRefreshExpiredLinkAfterError(errorMessag
 
         if (refreshed == null) {
             Log.w(PlayerRuntimeController.TAG, "No fresh link was found for the failed source")
-            showErrorUnlessSourceFallback(errorMessage)
+            showErrorUnlessSourceFallback(errorMessage, httpStatusCode = httpStatusCode)
             return@launch
         }
         val wasAutoSelected = failedUrl == autoSelectedSourceUrl
