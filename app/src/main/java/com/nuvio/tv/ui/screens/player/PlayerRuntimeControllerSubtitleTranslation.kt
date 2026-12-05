@@ -38,15 +38,14 @@ internal object SubtitleTranslationProgress {
     }
 
     fun label(status: Status): String =
-        if (status.queued) "Legenda na fila: aguardando outra tradução terminar" else buildString {
-            append("Traduzindo legenda: ${status.percent ?: 0}%")
-            status.translatedUntil?.let { append(" · pronta até $it") }
-        }
+        if (status.queued) "Legenda na fila: aguardando outra tradução terminar"
+        else "Traduzindo legenda: ${status.percent ?: 0}%"
 }
 
-private const val TRANSLATION_POLL_MS = 20_000L
+private const val TRANSLATION_POLL_MS = 5_000L
+private const val TRANSLATION_RELOAD_MIN_MS = 30_000L // subtitle reloads stay rare so it does not flicker
+private const val TRANSLATION_MAX_POLLS_TOTAL = 720 // ~1 h
 private const val TRANSLATION_READY_NOTICE_MS = 5_000L
-private const val TRANSLATION_MAX_POLLS = 180 // ~1 h
 
 /** Starts (or stops) following the selected addon subtitle. Called on every addon subtitle selection. */
 internal fun PlayerRuntimeController.watchSubtitleTranslationIfNeeded(subtitle: Subtitle) {
@@ -60,8 +59,9 @@ internal fun PlayerRuntimeController.watchSubtitleTranslationIfNeeded(subtitle: 
     stopSubtitleTranslationWatch()
     subtitleTranslationWatchUrl = subtitle.url
     subtitleTranslationWatchJob = scope.launch {
-        var lastPercent: Int? = null
-        repeat(TRANSLATION_MAX_POLLS) { poll ->
+        var lastReloadedPercent: Int? = null
+        var lastReloadAt = System.currentTimeMillis()
+        repeat(TRANSLATION_MAX_POLLS_TOTAL) { poll ->
             // The selection itself just loaded the subtitle: wait before asking again.
             if (poll > 0) delay(TRANSLATION_POLL_MS) else delay(3_000L)
             if (_uiState.value.selectedAddonSubtitle?.url != subtitle.url && poll > 0) {
@@ -90,8 +90,13 @@ internal fun PlayerRuntimeController.watchSubtitleTranslationIfNeeded(subtitle: 
                     return@launch
                 }
                 _uiState.update { it.copy(subtitleTranslationStatus = SubtitleTranslationProgress.label(status)) }
-                if (status.queued || (poll > 0 && status.percent != lastPercent)) reloadAddonSubtitle(subtitle)
-                lastPercent = status.percent
+                val now = System.currentTimeMillis()
+                val dueForReload = now - lastReloadAt >= TRANSLATION_RELOAD_MIN_MS
+                if (dueForReload && (status.queued || status.percent != lastReloadedPercent)) {
+                    reloadAddonSubtitle(subtitle)
+                    lastReloadedPercent = status.percent
+                    lastReloadAt = now
+                }
             }
         }
         _uiState.update { it.copy(subtitleTranslationStatus = null) }
