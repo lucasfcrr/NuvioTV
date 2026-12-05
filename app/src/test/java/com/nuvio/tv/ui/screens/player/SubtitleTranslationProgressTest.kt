@@ -14,7 +14,7 @@ class SubtitleTranslationProgressTest {
         val status = SubtitleTranslationProgress.parse(body)!!
         assertEquals(54, status.percent)
         assertEquals("00:30:00", status.translatedUntil)
-        assertEquals("Traduzindo legenda: 54% · pronta até 00:30:00", SubtitleTranslationProgress.label(status))
+        assertEquals("Traduzindo legenda: 54%", SubtitleTranslationProgress.label(status))
     }
 
     @Test
