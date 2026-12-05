@@ -1,0 +1,112 @@
+package com.nuvio.tv.ui.screens.player
+
+import android.util.Log
+import com.nuvio.tv.domain.model.Subtitle
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+/**
+ * Fork: follows a subtitle that the SubMaker addon is still translating with AI.
+ *
+ * While a translation runs, SubMaker serves the lines done so far plus a last cue reading
+ * "TRADUÇÃO EM ANDAMENTO" / "TRANSLATION IN PROGRESS" and (lucasbay fork) a line such as
+ * "Progresso: 54% (500/923 falas) · traduzido até 00:30:00". The player polls it, shows the
+ * percentage and reloads the subtitle as it grows, then says when it is ready.
+ */
+internal object SubtitleTranslationProgress {
+    private val IN_PROGRESS_MARKERS = listOf("TRADUÇÃO EM ANDAMENTO", "TRANSLATION IN PROGRESS")
+    private val PROGRESS_LINE = Regex("""Progresso:\s*(\d{1,3})%(?:.*?traduzido até\s*([0-9:]+))?""")
+
+    data class Status(val percent: Int?, val translatedUntil: String?)
+
+    /** URLs that SubMaker translates on demand. */
+    fun isTranslationUrl(url: String): Boolean = url.contains("/translate/")
+
+    /** The in-progress status, or null when the subtitle is complete (no marker). */
+    fun parse(body: String): Status? {
+        if (IN_PROGRESS_MARKERS.none { body.contains(it) }) return null
+        val match = PROGRESS_LINE.find(body)
+        return Status(
+            percent = match?.groupValues?.get(1)?.toIntOrNull()?.coerceIn(0, 99) ?: 0,
+            translatedUntil = match?.groupValues?.get(2)?.takeIf { it.isNotBlank() }
+        )
+    }
+
+    fun label(status: Status): String =
+        buildString {
+            append("Traduzindo legenda: ${status.percent ?: 0}%")
+            status.translatedUntil?.let { append(" · pronta até $it") }
+        }
+}
+
+private const val TRANSLATION_POLL_MS = 20_000L
+private const val TRANSLATION_READY_NOTICE_MS = 5_000L
+private const val TRANSLATION_MAX_POLLS = 180 // ~1 h
+
+/** Starts (or stops) following the selected addon subtitle. Called on every addon subtitle selection. */
+internal fun PlayerRuntimeController.watchSubtitleTranslationIfNeeded(subtitle: Subtitle) {
+    if (!SubtitleTranslationProgress.isTranslationUrl(subtitle.url)) {
+        stopSubtitleTranslationWatch()
+        return
+    }
+    // A reload by the watcher itself re-selects the same subtitle: keep the running watcher.
+    if (subtitleTranslationWatchUrl == subtitle.url && subtitleTranslationWatchJob?.isActive == true) return
+
+    stopSubtitleTranslationWatch()
+    subtitleTranslationWatchUrl = subtitle.url
+    subtitleTranslationWatchJob = scope.launch {
+        var lastPercent: Int? = null
+        repeat(TRANSLATION_MAX_POLLS) { poll ->
+            if (_uiState.value.selectedAddonSubtitle?.url != subtitle.url && poll > 0) {
+                _uiState.update { it.copy(subtitleTranslationStatus = null) }
+                return@launch
+            }
+            val body = try {
+                downloadSubtitleBody(subtitle.url, subtitle.lang, subtitle.headers)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(PlayerRuntimeController.TAG, "SubtitleTranslation: poll failed: ${e.message}")
+                null
+            }
+            if (body != null) {
+                val status = SubtitleTranslationProgress.parse(body)
+                if (status == null) {
+                    // Done: load the full subtitle (unless the first poll already had it) and say so.
+                    if (poll > 0) reloadAddonSubtitle(subtitle)
+                    if (poll > 0) {
+                        _uiState.update { it.copy(subtitleTranslationStatus = "Legenda traduzida pronta ✓") }
+                        delay(TRANSLATION_READY_NOTICE_MS)
+                    }
+                    _uiState.update { it.copy(subtitleTranslationStatus = null) }
+                    Log.i(PlayerRuntimeController.TAG, "SubtitleTranslation: complete after $poll polls")
+                    return@launch
+                }
+                _uiState.update { it.copy(subtitleTranslationStatus = SubtitleTranslationProgress.label(status)) }
+                if (poll > 0 && status.percent != lastPercent) reloadAddonSubtitle(subtitle)
+                lastPercent = status.percent
+            }
+            delay(TRANSLATION_POLL_MS)
+        }
+        _uiState.update { it.copy(subtitleTranslationStatus = null) }
+    }
+}
+
+internal fun PlayerRuntimeController.stopSubtitleTranslationWatch() {
+    subtitleTranslationWatchJob?.cancel()
+    subtitleTranslationWatchJob = null
+    subtitleTranslationWatchUrl = null
+    if (_uiState.value.subtitleTranslationStatus != null) {
+        _uiState.update { it.copy(subtitleTranslationStatus = null) }
+    }
+}
+
+/** Loads the newest version of an addon subtitle that is already selected. */
+private fun PlayerRuntimeController.reloadAddonSubtitle(subtitle: Subtitle) {
+    if (_uiState.value.selectedAddonSubtitle?.url != subtitle.url) return
+    Log.d(PlayerRuntimeController.TAG, "SubtitleTranslation: reloading ${subtitle.id}")
+    _uiState.update { it.copy(selectedAddonSubtitle = null) }
+    selectAddonSubtitle(subtitle)
+}
