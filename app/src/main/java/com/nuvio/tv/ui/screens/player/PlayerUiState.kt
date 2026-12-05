@@ -221,6 +221,8 @@ data class PlayerUiState(
     // Stream source badge
     val showStreamSourceIndicator: Boolean = false,
     val streamSourceIndicatorText: String = "",
+    /** Fork: SubMaker translation status ("Traduzindo legenda 54%"), shown while the selected subtitle is being translated. */
+    val subtitleTranslationStatus: String? = null,
     val showPlayerEngineSwitchInfo: Boolean = false,
     val playerEngineSwitchInfoText: String = "",
     // Frame rate matching

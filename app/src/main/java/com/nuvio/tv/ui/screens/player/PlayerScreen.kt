@@ -1757,6 +1757,18 @@ fun PlayerScreen(
             StreamSourceIndicator(text = uiState.streamSourceIndicatorText)
         }
 
+        // Fork: SubMaker AI translation progress ("Traduzindo legenda: 54% · pronta até 00:30:00").
+        AnimatedVisibility(
+            visible = uiState.subtitleTranslationStatus != null,
+            enter = fadeIn(animationSpec = tween(NuvioMotion.tokens.durations.fast)),
+            exit = fadeOut(animationSpec = tween(NuvioMotion.tokens.durations.fast)),
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .padding(top = 32.dp, end = 40.dp)
+        ) {
+            StreamSourceIndicator(text = uiState.subtitleTranslationStatus.orEmpty())
+        }
+
         partyState.party?.let { party ->
             val waitingNames = if (partyPlayback?.paused == true && partyPlayback?.waiting == true) {
                 PartySync.waitingMemberIds(party, emptySet())
