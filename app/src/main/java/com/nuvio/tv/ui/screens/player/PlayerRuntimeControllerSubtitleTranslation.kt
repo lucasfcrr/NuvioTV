@@ -17,15 +17,18 @@ import kotlinx.coroutines.launch
  */
 internal object SubtitleTranslationProgress {
     private val IN_PROGRESS_MARKERS = listOf("TRADUÇÃO EM ANDAMENTO", "TRANSLATION IN PROGRESS")
+    // SubMaker answers with this cue when the user already has too many translations running.
+    private val QUEUE_MARKERS = listOf("traduções simultâneas", "concurrent translations")
     private val PROGRESS_LINE = Regex("""Progresso:\s*(\d{1,3})%(?:.*?traduzido até\s*([0-9:]+))?""")
 
-    data class Status(val percent: Int?, val translatedUntil: String?)
+    data class Status(val percent: Int?, val translatedUntil: String?, val queued: Boolean = false)
 
     /** URLs that SubMaker translates on demand. */
     fun isTranslationUrl(url: String): Boolean = url.contains("/translate/")
 
     /** The in-progress status, or null when the subtitle is complete (no marker). */
     fun parse(body: String): Status? {
+        if (QUEUE_MARKERS.any { body.contains(it, ignoreCase = true) }) return Status(null, null, queued = true)
         if (IN_PROGRESS_MARKERS.none { body.contains(it) }) return null
         val match = PROGRESS_LINE.find(body)
         return Status(
@@ -35,7 +38,7 @@ internal object SubtitleTranslationProgress {
     }
 
     fun label(status: Status): String =
-        buildString {
+        if (status.queued) "Legenda na fila: aguardando outra tradução terminar" else buildString {
             append("Traduzindo legenda: ${status.percent ?: 0}%")
             status.translatedUntil?.let { append(" · pronta até $it") }
         }
@@ -59,6 +62,8 @@ internal fun PlayerRuntimeController.watchSubtitleTranslationIfNeeded(subtitle: 
     subtitleTranslationWatchJob = scope.launch {
         var lastPercent: Int? = null
         repeat(TRANSLATION_MAX_POLLS) { poll ->
+            // The selection itself just loaded the subtitle: wait before asking again.
+            if (poll > 0) delay(TRANSLATION_POLL_MS) else delay(3_000L)
             if (_uiState.value.selectedAddonSubtitle?.url != subtitle.url && poll > 0) {
                 _uiState.update { it.copy(subtitleTranslationStatus = null) }
                 return@launch
@@ -85,10 +90,9 @@ internal fun PlayerRuntimeController.watchSubtitleTranslationIfNeeded(subtitle: 
                     return@launch
                 }
                 _uiState.update { it.copy(subtitleTranslationStatus = SubtitleTranslationProgress.label(status)) }
-                if (poll > 0 && status.percent != lastPercent) reloadAddonSubtitle(subtitle)
+                if (status.queued || (poll > 0 && status.percent != lastPercent)) reloadAddonSubtitle(subtitle)
                 lastPercent = status.percent
             }
-            delay(TRANSLATION_POLL_MS)
         }
         _uiState.update { it.copy(subtitleTranslationStatus = null) }
     }
