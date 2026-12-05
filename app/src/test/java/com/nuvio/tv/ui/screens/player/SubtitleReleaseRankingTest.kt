@@ -50,4 +50,13 @@ class SubtitleReleaseRankingTest {
             ReleaseTraits.of("Succession.S01E03.2160p.MAX.WEB-DL.DDPA5.1.HDR.DV.HEVC-SPAMKiNGS-AsRequested")?.group
         )
     }
+
+    @Test
+    fun `the translation made for this episode beats the translate buttons`() {
+        val file = "Show.S02E03.1080p.WEB-DL.DDP5.1.H.264-NTb.mkv"
+        val translate = Subtitle(id = "translate_1_to_pob", url = "t", lang = "Make Portuguese (Brazil)", addonName = "a", addonLogo = null, label = "Traduzir p/ PT-BR (IA) · de EN · OpenSubtitles")
+        val sameGroup = sub("2", "Show.S02E03.1080p.WEB-DL.DDP5.1.H.264-NTb")
+        val ready = Subtitle(id = "ready_9_pob", url = "r", lang = "pob", addonName = "a", addonLogo = null, label = "PT-BR · IA")
+        assertEquals(listOf("ready_9_pob", "2", "translate_1_to_pob"), rankAddonSubtitlesForRelease(listOf(translate, sameGroup, ready), file).map { it.id })
+    }
 }

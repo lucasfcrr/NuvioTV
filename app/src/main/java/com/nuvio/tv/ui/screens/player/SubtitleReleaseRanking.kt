@@ -20,6 +20,8 @@ internal fun rankAddonSubtitlesForRelease(subtitles: List<Subtitle>, filename: S
 
 internal fun subtitleReleaseScore(subtitle: Subtitle, file: ReleaseTraits): Int {
     if (subtitle.isStreamProvided) return 1_000
+    // Fork: SubMaker's translation already made (or being made) for this episode, from the series' source.
+    if (subtitle.id.startsWith("ready_")) return 900
     val sub = ReleaseTraits.of("${subtitle.label.orEmpty()} ${subtitle.id}") ?: return 0
     var score = 0
     if (file.group != null && file.group == sub.group) score += 60
