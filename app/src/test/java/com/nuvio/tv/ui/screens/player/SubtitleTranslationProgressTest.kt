@@ -25,6 +25,15 @@ class SubtitleTranslationProgressTest {
     }
 
     @Test
+    fun concurrencyErrorIsQueuedNotComplete() {
+        val status = SubtitleTranslationProgress.parse(
+            "1\n00:00:00,000 --> 04:00:00,000\nMuitas traduções simultâneas para este usuário (limite: 3).\nPor favor, aguarde"
+        )!!
+        assertTrue(status.queued)
+        assertEquals("Legenda na fila: aguardando outra tradução terminar", SubtitleTranslationProgress.label(status))
+    }
+
+    @Test
     fun completeSubtitleHasNoStatus() {
         assertNull(SubtitleTranslationProgress.parse("1\n00:00:01,000 --> 00:00:02,000\nProgresso do personagem: 50%"))
     }

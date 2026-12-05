@@ -1763,8 +1763,8 @@ fun PlayerScreen(
             enter = fadeIn(animationSpec = tween(NuvioMotion.tokens.durations.fast)),
             exit = fadeOut(animationSpec = tween(NuvioMotion.tokens.durations.fast)),
             modifier = Modifier
-                .align(Alignment.TopEnd)
-                .padding(top = 32.dp, end = 40.dp)
+                .align(Alignment.TopStart)
+                .padding(top = 32.dp, start = 40.dp)
         ) {
             StreamSourceIndicator(text = uiState.subtitleTranslationStatus.orEmpty())
         }
