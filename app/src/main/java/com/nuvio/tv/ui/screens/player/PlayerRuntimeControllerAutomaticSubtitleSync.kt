@@ -123,7 +123,7 @@ internal fun PlayerRuntimeController.maybeRunAutomaticSubtitleSync(
     val sourceUrlAtStart = currentStreamUrl
     val sourceHeadersAtStart = currentHeaders.toMap()
     val selectedUrl = selectedSubtitle.url
-    val candidatesAtStart = (_uiState.value.addonSubtitles + selectedSubtitle)
+    val candidatesAtStart = (_uiState.value.addonSubtitles.filterNot { it.isAddonTranslationUrl() } + selectedSubtitle) // Fork: never fetch translate URLs
         .distinctBy { it.url }
     val candidateByUrl = candidatesAtStart.associateBy { it.url }
 
@@ -192,7 +192,7 @@ internal fun PlayerRuntimeController.maybeRunAutomaticSubtitleSync(
                     emptyList()
                 },
                 alternativeSubtitlesProvider = if (withAlternatives) {
-                    { _uiState.value.addonSubtitles.map { it.toAutoSyncCandidate() } }
+                    { _uiState.value.addonSubtitles.filterNot { it.isAddonTranslationUrl() }.map { it.toAutoSyncCandidate() } }
                 } else {
                     null
                 },
@@ -338,7 +338,7 @@ private fun PlayerRuntimeController.runMpvAutomaticSubtitleSync(
     val sourceUrlAtStart = currentStreamUrl
     val sourceHeadersAtStart = currentHeaders.toMap()
     val selectedUrl = selectedSubtitle.url
-    val candidatesAtStart = (_uiState.value.addonSubtitles + selectedSubtitle)
+    val candidatesAtStart = (_uiState.value.addonSubtitles.filterNot { it.isAddonTranslationUrl() } + selectedSubtitle) // Fork: never fetch translate URLs
         .distinctBy { it.url }
     val candidateByUrl = candidatesAtStart.associateBy { it.url }
 
@@ -374,7 +374,7 @@ private fun PlayerRuntimeController.runMpvAutomaticSubtitleSync(
                     emptyList()
                 },
                 alternativeSubtitlesProvider = if (withAlternatives) {
-                    { _uiState.value.addonSubtitles.map { it.toAutoSyncCandidate() } }
+                    { _uiState.value.addonSubtitles.filterNot { it.isAddonTranslationUrl() }.map { it.toAutoSyncCandidate() } }
                 } else {
                     null
                 },
@@ -509,7 +509,7 @@ private fun PlayerRuntimeController.runLibassAutomaticSubtitleSync(
     val sourceHeadersAtStart = currentHeaders.toMap()
     val selectedUrl = selectedSubtitle.url
     fun Subtitle.isAss() = PlayerSubtitleUtils.mimeTypeFromUrl(url) == MimeTypes.TEXT_SSA
-    val candidatesAtStart = (_uiState.value.addonSubtitles + selectedSubtitle)
+    val candidatesAtStart = (_uiState.value.addonSubtitles.filterNot { it.isAddonTranslationUrl() } + selectedSubtitle) // Fork: never fetch translate URLs
         .distinctBy { it.url }
     val candidateByUrl = candidatesAtStart.associateBy { it.url }
     val statusRun = AutoSyncSyncedSubtitle.start(selectedUrl)
@@ -542,7 +542,7 @@ private fun PlayerRuntimeController.runLibassAutomaticSubtitleSync(
                 },
                 alternativeSubtitlesProvider = if (startupSearch) {
                     {
-                        _uiState.value.addonSubtitles
+                        _uiState.value.addonSubtitles.filterNot { it.isAddonTranslationUrl() }
                             .filter { it.isAss() == ass }
                             .map { it.toAutoSyncCandidate() }
                     }

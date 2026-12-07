@@ -160,7 +160,7 @@ internal fun PlayerRuntimeController.fetchAddonSubtitles() {
             val pendingAddon = pendingRestoredAddonSubtitle
             if (pendingAddon != null) {
                 val match = visibleSubtitles.firstOrNull { it.id == pendingAddon.id }
-                    ?: visibleSubtitles.firstOrNull { PlayerSubtitleUtils.matchesLanguageCode(it.lang, pendingAddon.lang) }
+                    ?: visibleSubtitles.autoSelectable().firstOrNull { PlayerSubtitleUtils.matchesLanguageCode(it.lang, pendingAddon.lang) }
                 if (match != null) {
                     autoSubtitleSelected = true
                     selectAddonSubtitle(match)

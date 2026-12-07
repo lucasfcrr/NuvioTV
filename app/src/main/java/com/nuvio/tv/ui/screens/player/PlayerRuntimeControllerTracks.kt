@@ -1164,7 +1164,7 @@ internal fun PlayerRuntimeController.applyPersistedTrackPreference(
                         )
                     } else {
                         val state = _uiState.value
-                        val addonFallback = rankAddonSubtitlesForRelease(state.addonSubtitles, currentFilename).firstOrNull { subtitle ->
+                        val addonFallback = rankAddonSubtitlesForRelease(state.addonSubtitles.autoSelectable(), currentFilename).firstOrNull { subtitle ->
                             PlayerSubtitleUtils.matchesLanguageCode(subtitle.lang, resolvedVariant)
                         }
                         if (addonFallback != null) {
@@ -1732,7 +1732,7 @@ internal fun PlayerRuntimeController.tryAutoSelectPreferredSubtitleFromAvailable
         val isPrimarySatisfied = primaryTarget != null && currentSelectedLang != null &&
             PlayerSubtitleUtils.matchesLanguageCode(currentSelectedLang, primaryTarget)
         val hasBetterAddonMatch = !isPrimarySatisfied && primaryTarget != null &&
-            state.addonSubtitles.any { PlayerSubtitleUtils.matchesLanguageCode(it.lang, primaryTarget) }
+            state.addonSubtitles.autoSelectable().any { PlayerSubtitleUtils.matchesLanguageCode(it.lang, primaryTarget) }
 
         if (!hasBetterAddonMatch) return
     }
@@ -1806,7 +1806,7 @@ internal fun PlayerRuntimeController.tryAutoSelectPreferredSubtitleFromAvailable
         // If internal match is secondary and a primary addon match exists, prefer the addon.
         if (matchedTargetPosition > 0 && addonSubtitlesLoaded) {
             val primaryTarget = targets.first()
-            val primaryAddonMatch = state.addonSubtitles.firstOrNull { subtitle ->
+            val primaryAddonMatch = state.addonSubtitles.autoSelectable().firstOrNull { subtitle ->
                 PlayerSubtitleUtils.matchesLanguageCode(subtitle.lang, primaryTarget)
             }
             if (primaryAddonMatch != null) {
@@ -1851,7 +1851,7 @@ internal fun PlayerRuntimeController.tryAutoSelectPreferredSubtitleFromAvailable
             Log.d(PlayerRuntimeController.TAG, "AUTO_SUB defer forced: addon subtitles still loading")
             return
         }
-        val forcedAddonMatch = state.addonSubtitles.firstOrNull { subtitle ->
+        val forcedAddonMatch = state.addonSubtitles.autoSelectable().firstOrNull { subtitle ->
             addonSubtitleIsForced(subtitle) &&
                 addonSubtitleMatchesLanguage(subtitle, requiredForcedTarget) &&
                 selectedAudioTrack != null &&
@@ -1909,7 +1909,7 @@ internal fun PlayerRuntimeController.tryAutoSelectPreferredSubtitleFromAvailable
     val addonMatch = run {
         // Try each target in priority order so primary language is preferred over secondary.
         // Fork: the subtitle timed for the closest release first (see rankAddonSubtitlesForRelease).
-        val ranked = rankAddonSubtitlesForRelease(state.addonSubtitles, currentFilename)
+        val ranked = rankAddonSubtitlesForRelease(state.addonSubtitles.autoSelectable(), currentFilename)
         for (target in targets) {
             val match = ranked.firstOrNull { subtitle ->
                 (!useForcedSubtitles || !addonSubtitleIsForced(subtitle)) &&
