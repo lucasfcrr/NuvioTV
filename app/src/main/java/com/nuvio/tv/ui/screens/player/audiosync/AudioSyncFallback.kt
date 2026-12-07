@@ -19,6 +19,7 @@ import com.nuvio.tv.domain.model.Subtitle
 import com.nuvio.tv.ui.screens.player.PlayerPlaybackNetworking
 import com.nuvio.tv.ui.screens.player.PlayerRuntimeController
 import com.nuvio.tv.ui.screens.player.PlayerSubtitleUtils
+import com.nuvio.tv.ui.screens.player.isAddonTranslationUrl
 import com.nuvio.tv.ui.screens.player.buildAddonSubtitleTrackId
 import com.nuvio.tv.ui.screens.player.currentPlaybackDurationMs
 import com.nuvio.tv.ui.screens.player.currentPlaybackPositionMs
@@ -180,7 +181,9 @@ internal class AudioSyncFallback private constructor(
             ?.takeIf { (videoId, _) -> videoId == runtime.currentVideoId }
             ?.second
             .orEmpty()
-        return (runtime._uiState.value.addonSubtitles + all).distinctBy { it.url }.map { subtitle ->
+        return (runtime._uiState.value.addonSubtitles + all).distinctBy { it.url }
+            .filterNot { it.isAddonTranslationUrl() } // Fork: fetching a translate URL starts a paid translation
+            .map { subtitle ->
             AudioSubtitleSyncController.ReferenceCandidate(
                 url = subtitle.url,
                 language = subtitle.lang,

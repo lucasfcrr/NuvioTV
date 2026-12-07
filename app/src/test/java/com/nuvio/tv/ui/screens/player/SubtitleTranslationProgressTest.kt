@@ -5,6 +5,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import com.nuvio.tv.domain.model.Subtitle
 
 class SubtitleTranslationProgressTest {
     @Test
@@ -42,5 +43,17 @@ class SubtitleTranslationProgressTest {
     fun onlyTranslateUrlsAreWatched() {
         assertTrue(SubtitleTranslationProgress.isTranslationUrl("https://subs.lucasbay.online/addon/x/v1/translate/abc/pob"))
         assertFalse(SubtitleTranslationProgress.isTranslationUrl("https://subs.lucasbay.online/addon/x/subtitle/abc/pob.srt"))
+    }
+
+    @Test
+    fun translateButtonsAreNeverAutoSelectable() {
+        fun sub(id: String, url: String, lang: String) = Subtitle(id = id, url = url, lang = lang, addonName = "SubMaker", addonLogo = null)
+        val button = sub("translate_123_to_pob", "https://subs/addon/x/v1/translate/123/pob.srt", "Make Portuguese (Brazil)")
+        val ready = sub("ready_123_pob", "https://subs/addon/x/translate/123/pob.srt?videoId=tt1:1:2", "pob")
+        val native = sub("456", "https://subs/addon/x/v1/subtitle/456/pob.srt", "pob")
+        assertTrue(button.isOnDemandTranslation())
+        assertFalse(ready.isOnDemandTranslation())
+        assertTrue(ready.isAddonTranslationUrl())
+        assertEquals(listOf("ready_123_pob", "456"), listOf(button, ready, native).autoSelectable().map { it.id })
     }
 }

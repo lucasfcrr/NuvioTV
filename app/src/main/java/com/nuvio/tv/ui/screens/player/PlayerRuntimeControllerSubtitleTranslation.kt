@@ -42,6 +42,20 @@ internal object SubtitleTranslationProgress {
         else "Traduzindo legenda: ${status.percent ?: 0}%"
 }
 
+/**
+ * Fork: SubMaker's "Traduzir" buttons are not subtitles. Fetching one makes the server run a paid AI
+ * translation, so only an explicit pick by the user may load them: never auto-selection, never AutoSync.
+ * The "PT-BR · IA" entry (id "ready_…") is the translation made for this episode and may be auto-selected.
+ */
+internal fun Subtitle.isOnDemandTranslation(): Boolean =
+    url.contains("/translate/") && !id.startsWith("ready_")
+
+/** Any SubMaker translation URL (on-demand or ready): AutoSync must not fetch them as alternatives. */
+internal fun Subtitle.isAddonTranslationUrl(): Boolean = url.contains("/translate/")
+
+/** Addon subtitles the player may pick on its own. */
+internal fun List<Subtitle>.autoSelectable(): List<Subtitle> = filterNot { it.isOnDemandTranslation() }
+
 private const val TRANSLATION_POLL_MS = 5_000L
 private const val TRANSLATION_RELOAD_MIN_MS = 30_000L // subtitle reloads stay rare so it does not flicker
 private const val TRANSLATION_MAX_POLLS_TOTAL = 720 // ~1 h
