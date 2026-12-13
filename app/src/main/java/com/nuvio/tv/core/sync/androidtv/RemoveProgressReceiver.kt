@@ -4,7 +4,9 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.util.Log
+import com.nuvio.tv.core.profile.ProfileManager
 import com.nuvio.tv.core.recommendations.TvRecommendationManager
+import com.nuvio.tv.data.local.ProfileDataStore
 import com.nuvio.tv.data.local.TraktSettingsDataStore
 import com.nuvio.tv.domain.repository.WatchProgressRepository
 import dagger.hilt.EntryPoint
@@ -14,6 +16,7 @@ import dagger.hilt.components.SingletonComponent
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -32,6 +35,8 @@ class RemoveProgressReceiver : BroadcastReceiver() {
         fun watchProgressRepository(): WatchProgressRepository
         fun traktSettingsDataStore(): TraktSettingsDataStore
         fun tvRecommendationManager(): TvRecommendationManager
+        fun profileManager(): ProfileManager
+        fun profileDataStore(): ProfileDataStore
     }
 
     override fun onReceive(context: Context, intent: Intent) {
@@ -45,7 +50,12 @@ class RemoveProgressReceiver : BroadcastReceiver() {
         val pending = goAsync()
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             try {
-                withTimeoutOrNull(9_000) {
+                withTimeoutOrNull(25_000) {
+                    // A cold start (the TV's freezer stops Nuvio) reads the active profile as 1 until
+                    // the DataStore loads; removing then went to profile 1 and the card came back.
+                    val stored = deps.profileDataStore().activeProfileId.first()
+                    deps.profileManager().activeProfileId.first { it == stored }
+                    Log.i(TAG, "removing $contentId s=$season e=$episode for profile $stored")
                     runCatching { deps.tvRecommendationManager().onProgressRemoved(contentId) }
                     runCatching { deps.traktSettingsDataStore().addDismissedNextUpKey(contentId) }
                     if (season != null && episode != null) {
