@@ -50,7 +50,7 @@ class RemoveProgressReceiver : BroadcastReceiver() {
         val pending = goAsync()
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             try {
-                withTimeoutOrNull(25_000) {
+                withTimeoutOrNull(55_000) {   // a cold start takes ~10 s and Trakt ~16 s; background broadcasts get 60 s
                     // A cold start (the TV's freezer stops Nuvio) reads the active profile as 1 until
                     // the DataStore loads; removing then went to profile 1 and the card came back.
                     val stored = deps.profileDataStore().activeProfileId.first()
