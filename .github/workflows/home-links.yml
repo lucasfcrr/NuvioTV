@@ -1,0 +1,82 @@
+name: Nuvio Home links APK
+on:
+  push:
+    branches:
+      - build/home-links-4e9c21e5
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    if: github.repository == 'lucasfcrr/NuvioTV' && github.ref == 'refs/heads/build/home-links-4e9c21e5'
+    runs-on: ubuntu-latest
+    timeout-minutes: 65
+    steps:
+      - name: Check out the exact revision
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - name: Set up Java
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6
+
+      - name: Configure release properties
+        env:
+          LOCAL_PROPERTIES_BASE64: ${{ secrets.LOCAL_PROPERTIES_BASE64 }}
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.FORK_KEYSTORE_BASE64 }}
+          RELEASE_KEY_ALIAS: ${{ secrets.FORK_KEY_ALIAS }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.FORK_KEY_PASSWORD }}
+          RELEASE_STORE_PASSWORD: ${{ secrets.FORK_STORE_PASSWORD }}
+        run: |
+          keystore_path="${RUNNER_TEMP}/fork-release.jks"
+          printf '%s' "$RELEASE_KEYSTORE_BASE64" | base64 --decode > "$keystore_path"
+          printf '%s' "$LOCAL_PROPERTIES_BASE64" | base64 --decode > local.properties
+          sed -i -E '/^[[:space:]]*(sdk\.dir|NUVIO_RELEASE_[A-Z_]+)[[:space:]]*=/d' local.properties
+          {
+            echo
+            echo "NUVIO_RELEASE_STORE_FILE=$keystore_path"
+            echo "NUVIO_RELEASE_KEY_ALIAS=$RELEASE_KEY_ALIAS"
+            echo "NUVIO_RELEASE_KEY_PASSWORD=$RELEASE_KEY_PASSWORD"
+            echo "NUVIO_RELEASE_STORE_PASSWORD=$RELEASE_STORE_PASSWORD"
+          } >> local.properties
+          for p in TRAKT_CLIENT_ID TRAKT_CLIENT_SECRET NUVIO_SUPABASE_URL NUVIO_SUPABASE_ANON_KEY TMDB_API_KEY GITHUB_OWNER; do
+            grep -Eq "^[[:space:]]*${p}[[:space:]]*=.+" local.properties || { echo "Missing $p" >&2; exit 1; }
+          done
+
+      - name: Fetch Usenet sidecars
+        run: |
+          python3 native/usenet/scripts/fetch_prebuilts.py
+          python3 native/usenet/scripts/check_prebuilts.py
+
+      - name: Build full release APKs
+        run: ./gradlew :app:assembleFullRelease --stacktrace
+
+      - name: Verify the TV package and signing certificate
+        shell: bash
+        run: |
+          set -euo pipefail
+          apk=app/build/outputs/apk/full/release/app-full-armeabi-v7a-release.apk
+          test -f "$apk" && test ! -L "$apk" || exit 1
+          sdk="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"
+          cert="$("$sdk/apksigner" verify --print-certs "$apk" | sed -n 's/^Signer #[0-9]* certificate SHA-256 digest: //p')"
+          test "$cert" = f40375f6dc0c1d3b11757272a7df0596742f6962c189d85fde7c3bf6bd312bf1
+          info="$("$sdk/aapt" dump badging "$apk")"
+          grep -Fq "package: name='com.nuvio.tv' versionCode='1083' " <<< "$info"
+          grep -Fq "native-code: 'armeabi-v7a'" <<< "$info"
+          sha256sum "$apk"
+
+      - name: Keep only the signed TV APK for one day
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: nuvio-home-armeabi-v7a
+          path: app/build/outputs/apk/full/release/app-full-armeabi-v7a-release.apk
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1

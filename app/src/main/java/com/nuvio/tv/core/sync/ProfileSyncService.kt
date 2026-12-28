@@ -24,6 +24,16 @@ import javax.inject.Singleton
 private const val TAG = "ProfileSyncService"
 private const val PROFILE_PULL_MIN_INTERVAL_MS = 10_000L
 
+// An ambiguous row cannot confirm an unlock. Preserve explicit PINs for the picker.
+internal fun knownProfileLocks(rows: List<SupabaseProfileLockState>): Map<Int, Boolean> =
+    rows.groupBy { it.profileIndex }.mapNotNull { (id, states) ->
+        when {
+            states.any { it.pinEnabled == true } -> id to true
+            states.singleOrNull()?.pinEnabled == false -> id to false
+            else -> null
+        }
+    }.toMap()
+
 internal data class ProfilePullFreshness(
     val userId: String? = null,
     val pulledAtMs: Long = 0L
@@ -171,8 +181,7 @@ class ProfileSyncService @Inject constructor(
                 postgrest.rpc("sync_pull_profile_locks")
             }
             val remote = response.decodeList<SupabaseProfileLockState>()
-            val result = remote.associate { it.profileIndex to it.pinEnabled }
-            Result.success(result)
+            Result.success(knownProfileLocks(remote))
         } catch (e: Exception) {
             Log.e(TAG, "Failed to pull profile lock states", e)
             Result.failure(e)

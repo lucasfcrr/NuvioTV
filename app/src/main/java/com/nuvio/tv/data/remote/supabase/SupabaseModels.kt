@@ -179,7 +179,7 @@ data class SupabaseProfileBackgroundCatalogItem(
 @Serializable
 data class SupabaseProfileLockState(
     @SerialName("profile_index") val profileIndex: Int,
-    @SerialName("pin_enabled") val pinEnabled: Boolean = false,
+    @SerialName("pin_enabled") val pinEnabled: Boolean? = null,
     @SerialName("pin_locked_until") val pinLockedUntil: String? = null
 )
 

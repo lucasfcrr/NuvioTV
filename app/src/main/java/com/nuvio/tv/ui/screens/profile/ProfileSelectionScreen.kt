@@ -213,7 +213,8 @@ fun ProfileSelectionScreen(
     onProfileThemeFocused: ((com.nuvio.tv.domain.model.AppTheme?) -> Unit)? = null,
     screenMode: ProfileSelectionMode = ProfileSelectionMode.Selection,
     onBackPress: (() -> Unit)? = null,
-    viewModel: ProfileSelectionViewModel = hiltViewModel()
+    viewModel: ProfileSelectionViewModel = hiltViewModel(),
+    requiredPins: Set<Int> = emptySet()
 ) {
     val context = LocalContext.current
     val profiles by viewModel.profiles.collectAsState()
@@ -224,7 +225,11 @@ fun ProfileSelectionScreen(
     val isCreating by viewModel.isCreating.collectAsState()
     val isSaving by viewModel.isSaving.collectAsState()
     val isCopyingSettings by viewModel.isCopyingSettings.collectAsState()
-    val profilePinEnabled by viewModel.profilePinEnabled.collectAsState()
+    val savedPins by viewModel.profilePinEnabled.collectAsState()
+    // The picker can be drawn before its own cached locks have loaded.
+    val profilePinEnabled = remember(savedPins, requiredPins) {
+        if (requiredPins.isEmpty()) savedPins else savedPins + requiredPins.associateWith { true }
+    }
     val isPinOperationInProgress by viewModel.isPinOperationInProgress.collectAsState()
     val avatarImageUrlsById = remember(avatarCatalog, profiles) {
         buildMap {
