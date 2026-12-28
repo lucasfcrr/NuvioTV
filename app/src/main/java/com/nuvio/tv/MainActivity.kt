@@ -1090,7 +1090,13 @@ open class MainActivity : ComponentActivity() {
                                         itemType = deepLink.type
                                     )
                                 ) {
-                                    launchSingleTop = true
+                                    // A singleTop detail keeps the old ViewModel and its original itemId.
+                                    // Replace just that entry when another Home card reopens this task.
+                                    if (pendingDeepLink.fromHome && navController.currentDestination?.route == Screen.Detail.route) {
+                                        popUpTo(Screen.Detail.route) { inclusive = true }
+                                    } else {
+                                        launchSingleTop = true
+                                    }
                                 }
                             }
                             is AppDeepLink.Party -> {
