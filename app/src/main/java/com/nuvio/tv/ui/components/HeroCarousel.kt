@@ -292,7 +292,8 @@ private fun HeroCarouselSlide(
             ?.let { localizedGenreLabel(context, it) }
     }
     val runtimeText = remember(item.runtime) { formatHeroRuntime(item.runtime) }
-    val releaseYear = remember(item.releaseInfo) {
+    val sportTime = rememberSportTime(item.apiType, item.releaseInfo)
+    val releaseYear = sportTime?.display ?: remember(item.releaseInfo) {
         item.releaseInfo?.let { releaseInfo ->
             YEAR_REGEX.find(releaseInfo)?.value ?: releaseInfo.split("-").firstOrNull()
         }?.trim()?.takeIf { it.isNotEmpty() }
@@ -423,7 +424,7 @@ private fun HeroCarouselSlide(
                 )
             }
 
-            item.description?.takeIf { it.isNotBlank() }?.let { description ->
+            (sportTime?.description(item.description) ?: item.description)?.takeIf { it.isNotBlank() }?.let { description ->
                 AutoScrollingText(
                     text = description,
                     style = MaterialTheme.typography.bodyMedium.copy(

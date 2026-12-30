@@ -89,6 +89,15 @@ private const val TRAILER_PREVIEW_REQUEST_FOCUS_DEBOUNCE_MS = 140L
 private val YEAR_REGEX = Regex("""\b(19|20)\d{2}\b""")
 private val YEAR_RANGE_REGEX = Regex("""^((19|20)\d{2})\s*[-–]\s*((19|20)\d{2})?$""")
 
+internal fun expandedCardReleaseLabel(releaseInfo: String?, sportTime: SportEventTime?): String? {
+    if (sportTime != null) return sportTime.display
+    val trimmed = releaseInfo?.trim() ?: return null
+    val range = YEAR_RANGE_REGEX.find(trimmed) ?: return YEAR_REGEX.find(trimmed)?.value
+    val startYear = range.groupValues[1]
+    val endYear = range.groupValues[3]
+    return if (endYear.isNotBlank()) "$startYear–$endYear" else startYear
+}
+
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
 fun ContentCard(
@@ -118,6 +127,7 @@ fun ContentCard(
 ) {
     val cardShape = remember(posterCardStyle.cornerRadius) { RoundedCornerShape(posterCardStyle.cornerRadius) }
     val cardDepthStyle = LocalCardDepthStyle.current
+    val sportTime = rememberSportTime(item.apiType, item.releaseInfo)
     val globalLandscape = LocalLandscapePosterMode.current
     val effectivePosterShape = if (globalLandscape) PosterShape.LANDSCAPE else item.posterShape
     val baseCardWidth = when (effectivePosterShape) {
@@ -197,8 +207,11 @@ fun ContentCard(
     }
     val metaTokensContext = LocalContext.current
     val metaTokens = if (isBackdropExpanded) {
-        remember(metaTokensContext, item.type, item.rawType, item.genres, item.releaseInfo, item.imdbRating, item.seasonCount, showImdbRatings) {
+        remember(metaTokensContext, item.type, item.rawType, item.genres, item.releaseInfo, sportTime, item.imdbRating, item.seasonCount, showImdbRatings) {
+            val releaseLabel = expandedCardReleaseLabel(item.releaseInfo, sportTime)
             buildList {
+                // Keep the time first even if a long genre truncates the expanded caption.
+                if (sportTime != null) releaseLabel?.let { add(it) }
                 add(
                     item.apiType
                         .replaceFirstChar { ch -> ch.uppercase() }
@@ -209,19 +222,7 @@ fun ContentCard(
                 ) {
                     add("${item.seasonCount} ${if (item.seasonCount == 1) "season" else "seasons"}")
                 }
-                item.releaseInfo
-                    ?.let { info ->
-                        val trimmed = info.trim()
-                        val rangeMatch = YEAR_RANGE_REGEX.find(trimmed)
-                        if (rangeMatch != null) {
-                            val startYear = rangeMatch.groupValues[1]
-                            val endYear = rangeMatch.groupValues[3]
-                            if (endYear.isNotBlank()) "$startYear–$endYear" else startYear
-                        } else {
-                            YEAR_REGEX.find(trimmed)?.value
-                        }
-                    }
-                    ?.let { add(it) }
+                if (sportTime == null) releaseLabel?.let { add(it) }
                 item.imdbRating
                     ?.takeIf { showImdbRatings }
                     ?.let { add(String.format(java.util.Locale.US, "%.1f", it)) }
@@ -624,6 +625,10 @@ fun ContentCard(
                     )
                 }
 
+                if (sportTime != null && !trailerFirstFrameRendered) {
+                    SportTimeBadge(sportTime, baseCardHeight, Modifier.align(Alignment.TopCenter))
+                }
+
                 if (isWatched) {
                     WatchedMarker(
                         modifier = Modifier
@@ -706,7 +711,7 @@ fun ContentCard(
                             }
                         }
                     }
-                    item.description?.takeIf { it.isNotBlank() }?.let { description ->
+                    (sportTime?.description(item.description) ?: item.description)?.takeIf { it.isNotBlank() }?.let { description ->
                         Spacer(modifier = Modifier.height(NuvioTheme.spacing.xs))
                         Text(
                             text = description,
@@ -728,12 +733,13 @@ fun ContentCard(
                         color = NuvioTheme.colors.TextPrimary,
                     )
                     val typeContext = LocalContext.current
-                    val infoLine = remember(showTypeLabel, item.rawType, item.releaseInfo) {
+                    val releaseLabel = sportTime?.display ?: item.releaseInfo
+                    val infoLine = remember(showTypeLabel, item.rawType, releaseLabel) {
                         listOfNotNull(
                             if (showTypeLabel) {
                                 com.nuvio.tv.ui.util.localizedContentType(typeContext, item.rawType).takeIf { it.isNotBlank() }
                             } else null,
-                            item.releaseInfo?.takeIf { it.isNotBlank() }
+                            releaseLabel?.takeIf { it.isNotBlank() }
                         ).joinToString(" · ")
                     }
                     if (infoLine.isNotEmpty()) {

@@ -126,6 +126,8 @@ import com.nuvio.tv.ui.components.LocalCardDepthStyle
 import com.nuvio.tv.ui.components.MonochromePosterPlaceholder
 import com.nuvio.tv.ui.components.TrailerPlayer
 import com.nuvio.tv.ui.components.WatchedMarker
+import com.nuvio.tv.ui.components.SportTimeBadge
+import com.nuvio.tv.ui.components.rememberSportTime
 import com.nuvio.tv.ui.components.placeholderCardShimmer
 import com.nuvio.tv.ui.components.nuvioCardDepth
 import com.nuvio.tv.ui.components.LightweightCard
@@ -1102,6 +1104,7 @@ private fun ModernCarouselCard(
 ) {
     val cardShape = remember(cardCornerRadius) { RoundedCornerShape(cardCornerRadius) }
     val cardDepthStyle = LocalCardDepthStyle.current
+    val sportTime = rememberSportTime(item.metaPreview?.apiType, item.metaPreview?.releaseInfo)
     val context = LocalContext.current
     val density = LocalDensity.current
     val expandedCardWidth = if (useLandscapeOverlayTreatment) {
@@ -1521,6 +1524,10 @@ private fun ModernCarouselCard(
                     )
                 }
 
+                if (sportTime != null && !trailerFirstFrameRendered) {
+                    SportTimeBadge(sportTime, cardHeight, Modifier.align(Alignment.TopCenter))
+                }
+
                 if (isWatched) {
                     WatchedMarker(
                         modifier = Modifier
@@ -1547,7 +1554,7 @@ private fun ModernCarouselCard(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                item.subtitle?.takeIf { it.isNotBlank() }?.let { subtitle ->
+                (sportTime?.display ?: item.subtitle)?.takeIf { it.isNotBlank() }?.let { subtitle ->
                     Spacer(modifier = Modifier.height(NuvioTheme.spacing.xxs))
                     Text(
                         text = subtitle,

@@ -82,6 +82,7 @@ fun GridContentCard(
 ) {
     val cardShape = remember(posterCardStyle.cornerRadius) { RoundedCornerShape(posterCardStyle.cornerRadius) }
     val cardDepthStyle = LocalCardDepthStyle.current
+    val sportTime = rememberSportTime(item.apiType, item.releaseInfo)
     val density = LocalDensity.current
     val globalLandscape = LocalLandscapePosterMode.current
     val effectivePosterShape = if (globalLandscape) PosterShape.LANDSCAPE else item.posterShape
@@ -346,6 +347,10 @@ fun GridContentCard(
                     )
                 }
 
+                if (sportTime != null) {
+                    SportTimeBadge(sportTime, cardHeight, Modifier.align(Alignment.TopCenter))
+                }
+
                 if (isWatched) {
                     WatchedMarker(
                         modifier = Modifier
@@ -367,7 +372,7 @@ fun GridContentCard(
                     .then(if (globalLandscape) Modifier.fillMaxWidth() else Modifier.width(posterCardStyle.width))
                     .padding(top = NuvioTheme.spacing.sm, start = NuvioTheme.spacing.xxs, end = NuvioTheme.spacing.xxs)
             )
-            item.releaseInfo?.takeIf { showReleaseInfo }?.let { info ->
+            (sportTime?.display ?: item.releaseInfo)?.takeIf { showReleaseInfo }?.let { info ->
                 FocusMarqueeText(
                     text = info,
                     focused = isFocused,

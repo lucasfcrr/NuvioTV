@@ -752,6 +752,7 @@ fun ModernHomeContent(
                             title = enrichedItem.name,
                             logo = enrichedItem.logo,
                             description = enrichedItem.description,
+                            apiType = activeCarouselItem?.metaPreview?.apiType ?: enrichedItem.apiType,
                             contentTypeText = activeCarouselItem?.heroPreview?.contentTypeText,
                             isSeries = isSeriesType(enrichedItem.apiType),
                             yearText = extractYearText(enrichedItem.type, enrichedItem.releaseInfo, enrichedItem.released)
