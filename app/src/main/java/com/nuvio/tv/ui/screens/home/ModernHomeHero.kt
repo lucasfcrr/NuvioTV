@@ -71,6 +71,7 @@ import com.nuvio.tv.core.player.BackgroundTrailerRequest
 import com.nuvio.tv.core.player.LocalBackgroundTrailerController
 import com.nuvio.tv.ui.components.BackgroundTrailerRequestEffect
 import com.nuvio.tv.ui.components.AutoScrollingText
+import com.nuvio.tv.ui.components.rememberSportTime
 import androidx.compose.ui.res.stringResource
 
 private data class ModernHeroSecondaryMeta(
@@ -397,6 +398,7 @@ private fun HeroTitleContent(
     descriptionAutoScrollEnabled: Boolean = false
 ) {
     val preview = previewProvider() ?: return
+    val sportTime = rememberSportTime(preview.apiType, preview.yearText)
     val highlighterEnabled = LocalRecompositionHighlighterEnabled.current
     val descriptionMaxLines = 4
     val descriptionScale = if (portraitMode) 0.90f else 1f
@@ -540,7 +542,7 @@ private fun HeroTitleContent(
             val hasLeadingMeta = leadingMetaText.isNotBlank()
 
             val runtimeText = preview.runtimeText
-            val yearText = preview.yearText
+            val yearText = sportTime?.display ?: preview.yearText
             val hasTrailingMeta = !runtimeText.isNullOrBlank() ||
                 !yearText.isNullOrBlank() ||
                 reserveImdbInPrimaryWithHighlight
@@ -699,7 +701,7 @@ private fun HeroTitleContent(
             }
         }
 
-        preview.description?.takeIf { it.isNotBlank() }?.let { description ->
+        (sportTime?.description(preview.description) ?: preview.description)?.takeIf { it.isNotBlank() }?.let { description ->
             AutoScrollingText(
                 text = description,
                 style = scaledDescriptionStyle.copy(textDirection = description.contentTextDirection()),

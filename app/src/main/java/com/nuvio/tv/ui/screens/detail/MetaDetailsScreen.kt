@@ -1,6 +1,7 @@
 package com.nuvio.tv.ui.screens.detail
 
 import com.nuvio.tv.ui.components.LocalPlaybackAvailability
+import com.nuvio.tv.ui.components.rememberSportTime
 import com.nuvio.tv.ui.navigation.LocalDetailChildClosedEpoch
 import com.nuvio.tv.ui.navigation.LocalDetailChildOverlayVisible
 import android.widget.Toast
@@ -1437,7 +1438,12 @@ private fun MetaDetailsContent(
     }
     val selectedSeasonFocusRequester = remember { FocusRequester() }
     val heroPlayButtonFocusRequester = remember { FocusRequester() }
-    var synopsisTruncated by remember(meta.id, meta.description) { mutableStateOf(false) }
+    val sportTime = rememberSportTime(meta.apiType, meta.releaseInfo)
+    // Localize the visible hero only. Navigation, playback and history still use the original Meta.
+    val heroMeta = if (sportTime == null) meta else remember(meta, sportTime) {
+        meta.copy(releaseInfo = sportTime.display, description = sportTime.description(meta.description))
+    }
+    var synopsisTruncated by remember(meta.id, heroMeta.description) { mutableStateOf(false) }
     val heroPlayFocusRequester = if (synopsisTruncated) null else heroPlayButtonFocusRequester
     val randomEpisodeFocusRequester = remember { FocusRequester() }
     val castTabFocusRequester = remember { FocusRequester() }
@@ -2573,7 +2579,7 @@ private fun MetaDetailsContent(
             item(key = "hero", contentType = "hero") {
                 Box(modifier = Modifier.bringIntoViewResponder(heroNoScrollResponder)) {
                     HeroContentSection(
-                        meta = meta,
+                        meta = heroMeta,
                         nextEpisode = nextEpisode,
                         nextToWatch = nextToWatch,
                         onPlayClick = { if (shufflePoolEmpty) showRandomEpisodeOverlay = true else heroPlayClick() },
@@ -3274,7 +3280,7 @@ private fun MetaDetailsContent(
             )
         }
 
-        meta.description?.takeIf { showSynopsisOverlay && it.isNotBlank() }?.let { synopsis ->
+        heroMeta.description?.takeIf { showSynopsisOverlay && it.isNotBlank() }?.let { synopsis ->
             SynopsisOverlay(
                 title = meta.name,
                 description = synopsis,
