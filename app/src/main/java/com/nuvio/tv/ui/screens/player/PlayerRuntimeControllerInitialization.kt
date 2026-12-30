@@ -155,6 +155,7 @@ private suspend fun PlayerRuntimeController.resolveClipPlaylist(
 private const val CLIP_PLAYLIST_TIMEOUT_MS = 8_000L
 
 private fun PlayerRuntimeController.disposeExoPlayerBeforeRebuild() {
+    sportSession.detach()
     notifyAudioSessionUpdate(false)
     releaseMediaSession()
     _exoPlayer?.let { player ->
@@ -191,7 +192,8 @@ internal fun PlayerRuntimeController.initializePlayer(
     headers: Map<String, String>,
     overrideInternalPlayerEngine: InternalPlayerEngine? = null,
     allowEngineFailover: Boolean = true,
-    startPaused: Boolean = false
+    startPaused: Boolean = false,
+    sportCompare: Boolean = false
 ) {
     if (url.isEmpty()) {
         _uiState.update { it.copy(error = context.getString(R.string.player_error_no_stream_url), showLoadingOverlay = false) }
@@ -202,6 +204,7 @@ internal fun PlayerRuntimeController.initializePlayer(
     val afrPreflightToken = afrPreflightGate.token()
 
     scope.launch {
+        var trialPlayer: ExoPlayer? = null
         try {
             if (allowEngineFailover) {
                 startupEngineFailoverTriggered = false
@@ -253,7 +256,8 @@ internal fun PlayerRuntimeController.initializePlayer(
                     "Tunneled playback skipped: media audio goes to USB (route=${currentAudioOutputRoute?.key})"
                 )
             }
-            val tunnelingActive = playerSettings.effectiveTunnelingEnabled && !tunnelingBlockedByUsbAudio
+            val sportTrial = sportCompare && SportPolicy.event(contentType) && url == currentStreamUrl
+            val tunnelingActive = playerSettings.effectiveTunnelingEnabled && !tunnelingBlockedByUsbAudio && !sportTrial
             if (rememberAudioDelayPerDeviceEnabled) {
                 applyStoredAudioDelayForCurrentRouteIfEnabled()
             }
@@ -703,7 +707,9 @@ internal fun PlayerRuntimeController.initializePlayer(
                 )
             }
             // ── Track Selector Setup ──
-            val adaptiveTrackSelectionFactory = AdaptiveTrackSelection.Factory(
+            val adaptiveTrackSelectionFactory = if (sportTrial) {
+                SportTrackFactory(ADAPTIVE_QUALITY_INCREASE_MIN_DURATION_MS)
+            } else AdaptiveTrackSelection.Factory(
                 ADAPTIVE_QUALITY_INCREASE_MIN_DURATION_MS,
                 AdaptiveTrackSelection.DEFAULT_MAX_DURATION_FOR_QUALITY_DECREASE_MS,
                 AdaptiveTrackSelection.DEFAULT_MIN_DURATION_TO_RETAIN_AFTER_DISCARD_MS,
@@ -1089,6 +1095,7 @@ internal fun PlayerRuntimeController.initializePlayer(
             } else {
                 buildDefaultPlayer()
             }
+            if (sportTrial) trialPlayer = _exoPlayer
             _loadControl = loadControl
             activePlayerUsesLibass = useLibass
             libassPipelineSwitchInFlight = false
@@ -1119,6 +1126,9 @@ internal fun PlayerRuntimeController.initializePlayer(
             }
 
             _exoPlayer?.apply {
+                if (sportTrial && activeAssVideoEffect == null && url == currentStreamUrl) {
+                    sportSession.attach(this)
+                }
                 val audioAttributes = AudioAttributes.Builder()
                     .setUsage(C.USAGE_MEDIA)
                     .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
@@ -1497,6 +1507,7 @@ internal fun PlayerRuntimeController.initializePlayer(
                     override fun onRenderedFirstFrame() {
                         val isFirstFrame = !hasRenderedFirstFrame  // capture BEFORE flipping
                         hasRenderedFirstFrame = true
+                        sportSession.onFrame(this@apply)
                         if (isFirstFrame) recordPlayedRelease()
                         tunneledFirstFrameAssumed = false
                         mediaSourceFactory.unlockStartupPrefetch()
@@ -1535,6 +1546,7 @@ internal fun PlayerRuntimeController.initializePlayer(
                             (_exoPlayer !== this@apply || streamFallbackJob?.isActive == true)) return
                         if (isReleasingPlayer && error.errorCode == PlaybackException.ERROR_CODE_TIMEOUT) return
                         cancelFirstFrameWatchdog()
+                        if (sportSession.onError(this@apply, error)) return
                         val detailedError = error.toDisplayMessage(context)
                         if (returnToFeatureAfterExtraFailure(detailedError)) return
                         val usenetResponse = error.findInvalidResponseCodeException()
@@ -1833,6 +1845,9 @@ internal fun PlayerRuntimeController.initializePlayer(
                         initializedTimestampMs: Long,
                         initializationDurationMs: Long
                     ) {
+                        if (sportTrial && isSoftwareVideoDecoderName(decoderName, softwareOnlyDecoderNames)) {
+                            sportSession.recover(this@apply)
+                        }
                         currentDiagnostics = currentDiagnostics.copy(dv81DecoderName = decoderName)
                         playbackAnalyticsDiagnostics.onVideoDecoderInitialized(
                             eventTime = eventTime,
@@ -1861,6 +1876,7 @@ internal fun PlayerRuntimeController.initializePlayer(
                             format = format,
                             reuseEvaluation = decoderReuseEvaluation
                         )
+                        sportSession.checkFormat(this@apply, format)
                         onVideoInputFormatForHdr(format)
                     }
 
@@ -1994,6 +2010,20 @@ internal fun PlayerRuntimeController.initializePlayer(
                 fetchAddonSubtitles()
             }
         } catch (e: Exception) {
+            if (sportCompare) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                if (SportPolicy.canRetryOpening(
+                        trial = sportCompare,
+                        current = afrPreflightGate.isCurrent(afrPreflightToken),
+                        sameSource = url == currentStreamUrl,
+                        samePlayer = _exoPlayer === trialPlayer,
+                        releasing = isReleasingPlayer
+                    )) {
+                    // Exactly one native attempt before normal engine/source failover.
+                    sportSession.recoverOpening(trialPlayer, startPaused)
+                }
+                return@launch
+            }
             if (streamFallbackSession != null && e is kotlinx.coroutines.CancellationException) throw e
             if (e !is kotlinx.coroutines.CancellationException &&
                 returnToFeatureAfterExtraFailure(e.message ?: e.javaClass.simpleName)

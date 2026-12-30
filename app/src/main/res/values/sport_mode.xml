@@ -1,0 +1,10 @@
+<resources>
+    <string name="sport_video">Sport</string>
+    <string name="sport_video_starting">Sport…</string>
+    <string name="sport_video_compare">Sport · A/B</string>
+    <string name="sport_video_active">Sport · On</string>
+    <string name="sport_video_split">Original on the left · Sport on the right\nPress Sport again for full screen</string>
+    <string name="sport_video_on">Sport on · Press again for original video</string>
+    <string name="sport_video_fallback">Original video restored for smoother playback</string>
+    <string name="sport_video_unavailable">Sport requires standard, unprotected SDR video up to 1080p60 without subtitle effects</string>
+</resources>

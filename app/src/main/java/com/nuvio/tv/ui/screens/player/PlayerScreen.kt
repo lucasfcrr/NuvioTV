@@ -3070,6 +3070,39 @@ private fun PlayerControlsOverlay(
                         onFocused = onResetHideTimer
                     )
 
+                    if (SportPolicy.event(uiState.contentType) &&
+                        uiState.internalPlayerEngine != InternalPlayerEngine.MVP_PLAYER &&
+                        !viewModel.controller.isPartySynced
+                    ) {
+                        val sport = viewModel.controller.sportSession
+                        val mode by sport.mode.collectAsState()
+                        val label = when (mode) {
+                            SportMode.ORIGINAL -> R.string.sport_video
+                            SportMode.STARTING -> R.string.sport_video_starting
+                            SportMode.COMPARE -> R.string.sport_video_compare
+                            SportMode.ENHANCED -> R.string.sport_video_active
+                        }
+                        PlayerOverlayButton(
+                            text = stringResource(label),
+                            primary = mode == SportMode.COMPARE || mode == SportMode.ENHANCED,
+                            onClick = {
+                                onResetHideTimer()
+                                sport.cycle()
+                            },
+                            modifier = Modifier
+                                .focusProperties { up = progressUpTarget }
+                                .onFocusChanged { if (it.isFocused) onResetHideTimer() }
+                                .onPreviewKeyEvent {
+                                    if (it.nativeKeyEvent.action == KeyEvent.ACTION_DOWN &&
+                                        it.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_DOWN
+                                    ) {
+                                        onHideControls()
+                                        true
+                                    } else false
+                                }
+                        )
+                    }
+
                     if (showNextEpisodeButton) {
                         ControlButton(
                             icon = Icons.Default.SkipNext,

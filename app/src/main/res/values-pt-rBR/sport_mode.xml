@@ -1,0 +1,10 @@
+<resources>
+    <string name="sport_video">Esporte</string>
+    <string name="sport_video_starting">Esporte…</string>
+    <string name="sport_video_compare">Esporte · A/B</string>
+    <string name="sport_video_active">Esporte · Ligado</string>
+    <string name="sport_video_split">Original à esquerda · Esporte à direita\nAperte Esporte de novo para usar na tela toda</string>
+    <string name="sport_video_on">Esporte ligado · Aperte de novo para voltar ao original</string>
+    <string name="sport_video_fallback">Voltamos à imagem original para manter a fluidez</string>
+    <string name="sport_video_unavailable">Esporte requer vídeo SDR sem proteção, até 1080p60 e sem efeitos de legenda</string>
+</resources>
