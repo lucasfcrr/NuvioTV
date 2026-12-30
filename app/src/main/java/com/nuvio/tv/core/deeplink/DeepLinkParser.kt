@@ -7,6 +7,16 @@ import java.net.URI
 import java.net.URLDecoder
 
 object DeepLinkParser {
+    private const val sportPrefix = "nuvio://sport/"
+    private val sportIdPattern = Regex("[a-z0-9]+:[A-Za-z0-9._-]+")
+
+    // Match the original URI: decoding or trimming first could turn an invalid ID into a valid one.
+    internal fun sportId(url: String): String? {
+        if (!url.startsWith(sportPrefix) || url.length > sportPrefix.length + 160) return null
+        val id = url.substring(sportPrefix.length)
+        return id.takeIf { !it.startsWith("leaf:") && ".." !in it && sportIdPattern.matches(it) }
+    }
+
     fun parse(url: String): AppDeepLink? {
         val parsedUrl = runCatching { URI(url.trim()) }.getOrNull() ?: return null
         val scheme = parsedUrl.scheme?.lowercase().orEmpty()
@@ -21,6 +31,7 @@ object DeepLinkParser {
         if (scheme != "nuvio") return null
 
         val host = parsedUrl.host?.lowercase().orEmpty()
+        if (host == "sport") return sportId(url)?.let { AppDeepLink.Meta(type = "sport", id = it) }
         val pathSegments = parsedUrl.rawPath
             ?.split("/")
             .orEmpty()

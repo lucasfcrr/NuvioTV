@@ -6,6 +6,7 @@ import com.nuvio.tv.core.sync.knownProfileLocks
 import com.nuvio.tv.data.local.startupCandidate
 import com.nuvio.tv.data.remote.supabase.SupabaseProfileLockState
 import com.nuvio.tv.domain.deeplink.AppDeepLink
+import com.nuvio.tv.ui.navigation.Screen
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
@@ -35,6 +36,64 @@ class HomeDetailLaunchTest {
                 assertEquals(AppDeepLink.Meta(type, "tmdb:$id"), DeepLinkParser.parse(request.url))
             }
         }
+    }
+
+    @Test fun consecutiveMovieAndSportClicksProvideDistinctDetailRoutesWithoutPlayback() {
+        val requests = listOf(
+            "nuvio://tmdb/movie/52" to AppDeepLink.Meta("movie", "tmdb:52"),
+            "nuvio://sport/streamed:football-fulham-arsenal-20817" to
+                AppDeepLink.Meta("sport", "streamed:football-fulham-arsenal-20817"),
+            "nuvio://sport/alt9:Game_2.A-b" to AppDeepLink.Meta("sport", "alt9:Game_2.A-b")
+        )
+        val routes = requests.map { (uri, expected) ->
+            val request = requireNotNull(link(uri))
+            assertTrue(request.fromHome)
+            assertNotSame(request, link(uri))
+            val meta = DeepLinkParser.parse(request.url) as AppDeepLink.Meta
+            assertEquals(expected, meta)
+            Screen.Detail.createRoute(itemId = meta.id, itemType = meta.type).also {
+                assertTrue(it.startsWith("detail/" + expected.id.replace(":", "%3A") + "/" + expected.type + "?"))
+                assertTrue(it.contains("&playOnLoad=false&"))
+            }
+        }
+        assertEquals(3, routes.distinct().size)
+    }
+
+    @Test fun sportIdMustBeCanonicalForParserAndHome() {
+        val prefix = "nuvio://sport/"
+        val longest = "7:" + "x".repeat(158)
+        assertEquals(AppDeepLink.Meta("sport", longest), DeepLinkParser.parse(prefix + longest))
+        assertTrue(requireNotNull(link(prefix + longest)).fromHome)
+        for (id in listOf("", "x", "a:", ":a", "leaf:1", "a:b..c", "a:..", "a:b/c", "/a:b",
+            "a:b/", "a:b c", " a:b", "a:b ", "a:b\t", "a:b\n", "a:b+c", "a:b:c", "a:b?profileId=2",
+            "a:b#x", "A:b", "a:á", "a%3Ab", "a:%2F", "a:b%20", "a:%2e%2e", longest + "x")) {
+            val uri = prefix + id
+            assertNull(uri, link(uri))
+            assertNull(uri, DeepLinkParser.parse(uri))
+            assertNull(uri, link(uri, marked = false)?.let { DeepLinkParser.parse(it.url) })
+        }
+        for (uri in listOf("nuvio://u@sport/a:b", "nuvio://sport:80/a:b", "nuvio://SPORT/a:b", " " + prefix + "a:b")) {
+            assertNull(uri, link(uri))
+            assertNull(uri, DeepLinkParser.parse(uri))
+        }
+    }
+
+    @Test fun sportUsesSameIntentAndProfileChecksAsMovie() {
+        val uri = "nuvio://sport/a:b"
+        assertFalse(requireNotNull(link(uri, marked = false)).fromHome)
+        assertNull(link(uri, action = Intent.ACTION_MAIN))
+        assertNull(link(uri, fresh = false))
+        assertNull(link(uri, playback = true))
+        val request = requireNotNull(link(uri))
+        val id = startupCandidate(listOf(1, 2), 2, request.fromHome, false, false, false)
+        assertEquals(2, id)
+        assertEquals(HomeProfileStep.Check, homeProfileStep(false, false, id, null))
+        for (locks in listOf(mapOf(2 to true), emptyMap())) {
+            assertEquals(HomeProfileStep.Ask, homeProfileStep(false, false, id, HomeProfileCheck(2, locks)))
+        }
+        assertEquals(HomeProfileStep.Ask, homeProfileStep(false, true, id, unlocked))
+        assertEquals(HomeProfileStep.Open, homeProfileStep(false, false, id, unlocked))
+        assertEquals(HomeProfileStep.KeepSession, homeProfileStep(true, false, id, null))
     }
 
     @Test fun unrelatedLinksAndDockHaveNoShortcut() {

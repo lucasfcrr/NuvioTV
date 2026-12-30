@@ -1,11 +1,12 @@
 package com.nuvio.tv
 
 import android.content.Intent
+import com.nuvio.tv.core.deeplink.DeepLinkParser
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withTimeoutOrNull
 
 internal const val EXTRA_FROM_HOME = "com.nuvio.tv.extra.FROM_HOME"
-private val homeDetail = Regex("""nuvio://tmdb/(?:movie|series)/([1-9][0-9]*)""")
+private val tmdbDetail = Regex("""nuvio://tmdb/(?:movie|series)/([1-9][0-9]*)""")
 
 // One object per click. A later click on the same URL must not inherit an earlier check.
 // The marker is a routing hint only: never take a profile or an unlock result from the caller.
@@ -19,9 +20,11 @@ internal class PendingDeepLink private constructor(val url: String, val fromHome
             hasPlaybackExtras: Boolean
         ): PendingDeepLink? {
             if (url.isNullOrBlank()) return null
-            if (!marked) return PendingDeepLink(url.trim(), false)
+            // Let the parser handle whitespace per scheme, keeping sport IDs byte-for-byte intact.
+            if (!marked) return PendingDeepLink(url, false)
             if (!fresh || hasPlaybackExtras || action != Intent.ACTION_VIEW) return null
-            homeDetail.matchEntire(url)?.groupValues?.get(1)?.toLongOrNull() ?: return null
+            val tmdbId = tmdbDetail.matchEntire(url)?.groupValues?.get(1)?.toLongOrNull()
+            if (tmdbId == null && DeepLinkParser.sportId(url) == null) return null
             return PendingDeepLink(url, true)
         }
     }
