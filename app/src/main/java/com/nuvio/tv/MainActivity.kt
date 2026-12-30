@@ -155,6 +155,8 @@ import com.nuvio.tv.core.tracking.TrackingProgressRefreshCoordinator
 import com.nuvio.tv.core.tracking.TrackingRefreshIntent
 import com.nuvio.tv.data.local.AppOnboardingDataStore
 import com.nuvio.tv.data.local.AuthSessionNoticeDataStore
+import com.nuvio.tv.data.local.ProfileDataStore
+import com.nuvio.tv.data.local.ProfileLockStateDataStore
 import com.nuvio.tv.data.local.ExperienceModeDataStore
 import com.nuvio.tv.data.local.LayoutPreferenceDataStore
 import com.nuvio.tv.data.local.StartupAuthNotice
@@ -220,6 +222,7 @@ import javax.inject.Inject
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
@@ -303,6 +306,12 @@ open class MainActivity : ComponentActivity() {
     lateinit var profileManager: ProfileManager
 
     @Inject
+    lateinit var profileDataStore: ProfileDataStore
+
+    @Inject
+    lateinit var profileLockStateDataStore: ProfileLockStateDataStore
+
+    @Inject
     lateinit var authManager: AuthManager
 
     @Inject
@@ -346,7 +355,7 @@ open class MainActivity : ComponentActivity() {
     @Inject
     lateinit var rewatchConsentRepository: SimklRewatchConsentRepository
 
-    private val pendingDeepLinkUrl = MutableStateFlow<String?>(null)
+    private var incomingLink by mutableStateOf<PendingDeepLink?>(null)
     private val pendingLaunchIntent = MutableStateFlow<Intent?>(null)
 
     private lateinit var jankStats: JankStats
@@ -402,7 +411,9 @@ open class MainActivity : ComponentActivity() {
             hasSavedInstanceState = savedInstanceState != null,
             intentFlags = intent?.flags ?: 0
         )
-        val launchContentId = intent?.getStringExtra("contentId")?.takeIf { isFreshLaunch }
+        val initialIntent = intent
+        val isPlaybackLaunch = isFreshLaunch && intent?.getBooleanExtra(EXTRA_FROM_HOME, false) != true
+        val launchContentId = intent?.getStringExtra("contentId")?.takeIf { isPlaybackLaunch }
         val launchContentType = intent?.getStringExtra("contentType")
         val launchMode = intent?.getStringExtra("launchMode")
         val launchVideoId = intent?.getStringExtra("videoId")
@@ -413,8 +424,8 @@ open class MainActivity : ComponentActivity() {
         val launchSeason = intent?.getIntExtra("season", -1)?.takeIf { it >= 0 }
         val launchEpisode = intent?.getIntExtra("episode", -1)?.takeIf { it >= 0 }
         val launchEpisodeTitle = intent?.getStringExtra("episodeTitle")
-        captureDeepLinkIntent(intent)
-        if (isFreshLaunch) com.nuvio.tv.core.sync.androidtv.LaunchResumeHint.capture(intent)   // fork
+        captureDeepLinkIntent(intent, isFreshLaunch)
+        if (isPlaybackLaunch) com.nuvio.tv.core.sync.androidtv.LaunchResumeHint.capture(intent)   // fork
 
         setContent {
             var hasSelectedProfileThisSession by rememberSaveable { mutableStateOf(false) }
@@ -462,33 +473,52 @@ open class MainActivity : ComponentActivity() {
             val startupSplashEnabled by profileManager.startupSplashEnabled.collectAsState()
             val startupLoadingState = remember(activeProfileId, startupSession) { StartupLoadingState() }
             val profiles by profileManager.profiles.collectAsState()
-            val hasEverSelectedProfile by profileManager.hasEverSelectedProfile.collectAsState()
-            val rememberLastProfileEnabled by profileManager.rememberLastProfileEnabled.collectAsState()
             val activeProfile = remember(activeProfileId, profiles) {
                 profiles.firstOrNull { it.id == activeProfileId }
             }
-            var profilePinStates by remember { mutableStateOf<Map<Int, Boolean>>(emptyMap()) }
+            val pendingDeepLink = incomingLink
+            var profileSwitchedManually by rememberSaveable { mutableStateOf(false) }
+            val needsOnboarding = hasSeenAuthQrOnFirstLaunch == false &&
+                authState !is AuthState.FullAccount && !onboardingCompletedThisSession
+            val readyForProfile = hasSeenAuthQrOnFirstLaunch != null &&
+                authState !is AuthState.Loading && !needsOnboarding
+            var requiredPins by remember(authState) { mutableStateOf(emptySet<Int>()) }
+            var profileCheck by remember(authState, pendingDeepLink, startupSession) {
+                mutableStateOf<HomeProfileCheck?>(null)
+            }
+            val profileStep = homeProfileStep(
+                inSession = hasSelectedProfileThisSession,
+                manualSelection = profileSwitchedManually || splashTriggered,
+                activeId = activeProfile?.id,
+                check = profileCheck
+            )
+            val checkingProfile = readyForProfile && profileStep == HomeProfileStep.Check
 
-            LaunchedEffect(authState, profiles) {
-                if (authState is AuthState.FullAccount) {
-                    profileSyncService.pullProfileLockStates()
-                        .onSuccess { profilePinStates = it }
-                        .onFailure { profilePinStates = emptyMap() }
-                } else {
-                    profilePinStates = emptyMap()
+            // Home, icon and Continue Watching share one gate. Changing the intent can invalidate
+            // an unlock, but must never drop a known PIN or open the profile while the check runs.
+            LaunchedEffect(authState, pendingDeepLink, startupSession, checkingProfile) {
+                if (!checkingProfile) return@LaunchedEffect
+                val local = authState is AuthState.SignedOut
+                val fromHome = pendingDeepLink?.fromHome == true
+                val resume = intent === initialIntent && launchContentId != null
+                val result = checkHomeProfile(
+                    readSelection = {
+                        profileDataStore.startupProfileId(fromHome, resume, local)?.also { stored ->
+                            profileManager.activeProfileId.first { it == stored }
+                            profileManager.profiles.first { list -> list.any { it.id == stored } }
+                        }
+                    },
+                    readLocks = { profileSyncService.pullProfileLockStates().getOrNull() },
+                    readCachedLocks = { profileLockStateDataStore.pinEnabled.first() },
+                    local = local
+                )
+                if (incomingLink === pendingDeepLink && authManager.authState.value == authState) {
+                    requiredPins = requiredProfilePins(requiredPins, result.locks)
+                    profileCheck = result
                 }
             }
 
-            val activeProfileHasPin = remember(activeProfileId, profilePinStates) {
-                profilePinStates[activeProfileId] == true
-            }
-
-            var profileSwitchedManually by remember { mutableStateOf(false) }
-            // Fork: opened from a Continue Watching card (launchContentId, fresh launches only), the card is the last
-            // profile's, so that profile opens without asking, as if "Remember last profile" were on.
-            val shouldAutoSelectProfile = (rememberLastProfileEnabled || launchContentId != null) &&
-                hasEverSelectedProfile && !activeProfileHasPin &&
-                !hasSelectedProfileThisSession && !profileSwitchedManually
+            val shouldAutoSelectProfile = readyForProfile && profileStep == HomeProfileStep.Open
             if (shouldAutoSelectProfile && !splashTriggered) {
                 splashTriggered = true
                 hasSelectedProfileThisSession = true
@@ -764,13 +794,9 @@ open class MainActivity : ComponentActivity() {
                     val surfaceContentReady = hasSeenAuthQrOnFirstLaunch != null &&
                         authState !is AuthState.Loading
 
-                    if (!surfaceContentReady) {
-                        // Still loading auth state; nothing to show yet.
-                    } else if (
-                        hasSeenAuthQrOnFirstLaunch == false &&
-                        authState !is AuthState.FullAccount &&
-                        !onboardingCompletedThisSession
-                    ) {
+                    if (!surfaceContentReady || checkingProfile) {
+                        // Keep the startup surface until the profile check finishes.
+                    } else if (needsOnboarding) {
                         startupDestination = StartupDestination.Setup
                         AuthQrSignInScreen(
                             onBackPress = { finish() },
@@ -812,12 +838,10 @@ open class MainActivity : ComponentActivity() {
                         )
                     } else {
 
-                    val shouldShowProfileSelection =
-                        !hasSelectedProfileThisSession && (profiles.size > 1 || activeProfileHasPin)
-
-                    if (shouldShowProfileSelection) {
+                    if (!hasSelectedProfileThisSession) {
                         startupDestination = if (splashTriggered) StartupDestination.Loading else StartupDestination.ProfileSelection
                         ProfileSelectionScreen(
+                            requiredPins = requiredPins,
                             onProfileClicked = {
                                 splashTriggered = true
                             },
@@ -855,16 +879,16 @@ open class MainActivity : ComponentActivity() {
                         effectiveExperienceMode == ExperienceMode.ESSENTIAL &&
                             installedAddons.orEmpty().isEmpty() &&
                             !mainUiPrefs.addonSetupSkipped
-                    val pendingDeepLink by pendingDeepLinkUrl.collectAsState()
 
                     LaunchedEffect(pendingDeepLink) {
-                        val url = pendingDeepLink ?: return@LaunchedEffect
+                        val url = pendingDeepLink?.url ?: return@LaunchedEffect
+                        if (incomingLink !== pendingDeepLink) return@LaunchedEffect
                         val deepLink = DeepLinkParser.parse(url)
                         if (deepLink is AppDeepLink.AddonInstall && (needsEssentialAddonSetup || !layoutChosen)) {
                             Toast.makeText(context, context.getString(R.string.addon_installing), Toast.LENGTH_SHORT).show()
                             val installResult = deepLinkHandler.installAddon(deepLink.manifestUrl)
-                            if (pendingDeepLinkUrl.value == url) {
-                                pendingDeepLinkUrl.value = null
+                            if (incomingLink === pendingDeepLink) {
+                                incomingLink = null
                             }
                             if (installResult !is DeepLinkInstallResult.ConsentRequired) {
                                 Toast.makeText(context, installResult.message, Toast.LENGTH_LONG).show()
@@ -986,7 +1010,7 @@ open class MainActivity : ComponentActivity() {
 
                     // Navigate to content when launched from the Continue Watching channel row.
                     LaunchedEffect(navController) {
-                        if (launchContentId != null && launchContentType != null && layoutChosen) {
+                        if (intent === initialIntent && launchContentId != null && launchContentType != null && layoutChosen) {
                             if (launchMode == "stream" && launchVideoId != null && launchName != null) {
                                 navController.navigate(
                                     Screen.Stream.createRoute(
@@ -1054,22 +1078,29 @@ open class MainActivity : ComponentActivity() {
                     }
 
                     LaunchedEffect(navController, layoutChosen, pendingDeepLink) {
-                        val url = pendingDeepLink ?: return@LaunchedEffect
+                        val url = pendingDeepLink?.url ?: return@LaunchedEffect
+                        if (incomingLink !== pendingDeepLink) return@LaunchedEffect
                         if (!layoutChosen) return@LaunchedEffect
                         when (val deepLink = DeepLinkParser.parse(url)) {
                             is AppDeepLink.Meta -> {
-                                pendingDeepLinkUrl.value = null
+                                incomingLink = null
                                 navController.navigate(
                                     Screen.Detail.createRoute(
                                         itemId = deepLink.id,
                                         itemType = deepLink.type
                                     )
                                 ) {
-                                    launchSingleTop = true
+                                    // A singleTop detail keeps the old ViewModel and its original itemId.
+                                    // Replace just that entry when another Home card reopens this task.
+                                    if (pendingDeepLink.fromHome && navController.currentDestination?.route == Screen.Detail.route) {
+                                        popUpTo(Screen.Detail.route) { inclusive = true }
+                                    } else {
+                                        launchSingleTop = true
+                                    }
                                 }
                             }
                             is AppDeepLink.Party -> {
-                                pendingDeepLinkUrl.value = null
+                                incomingLink = null
                                 navController.navigate(Screen.WatchParty.createRoute(deepLink.code)) {
                                     launchSingleTop = true
                                 }
@@ -1080,15 +1111,15 @@ open class MainActivity : ComponentActivity() {
                                 }
                                 Toast.makeText(context, context.getString(R.string.addon_installing), Toast.LENGTH_SHORT).show()
                                 val installResult = deepLinkHandler.installAddon(deepLink.manifestUrl)
-                                if (pendingDeepLinkUrl.value == url) {
-                                    pendingDeepLinkUrl.value = null
+                                if (incomingLink === pendingDeepLink) {
+                                    incomingLink = null
                                 }
                                 if (installResult !is DeepLinkInstallResult.ConsentRequired) {
                                     Toast.makeText(context, installResult.message, Toast.LENGTH_LONG).show()
                                 }
                             }
                             null -> {
-                                pendingDeepLinkUrl.value = null
+                                incomingLink = null
                             }
                         }
                     }
@@ -1388,14 +1419,24 @@ open class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        captureDeepLinkIntent(intent)
-        captureLaunchIntent(intent)
-        com.nuvio.tv.core.sync.androidtv.LaunchResumeHint.capture(intent)   // fork
+        captureDeepLinkIntent(intent, isFreshLaunchIntent(false, intent.flags))
+        if (!intent.getBooleanExtra(EXTRA_FROM_HOME, false)) {
+            captureLaunchIntent(intent)
+            com.nuvio.tv.core.sync.androidtv.LaunchResumeHint.capture(intent)   // fork
+        }
     }
 
-    private fun captureDeepLinkIntent(intent: Intent?) {
-        val url = intent?.dataString?.trim()?.takeIf(String::isNotBlank) ?: return
-        pendingDeepLinkUrl.value = url
+    private fun captureDeepLinkIntent(intent: Intent?, fresh: Boolean) {
+        if (intent == null) return
+        val link = PendingDeepLink.capture(
+            url = intent.dataString,
+            action = intent.action,
+            marked = intent.getBooleanExtra(EXTRA_FROM_HOME, false),
+            fresh = fresh,
+            hasPlaybackExtras = intent.hasExtra("contentId") || intent.hasExtra("launchMode")
+        )
+        if (link?.fromHome == true) pendingLaunchIntent.value = null
+        if (link != null || incomingLink?.fromHome == true) incomingLink = link
     }
 
     private fun captureLaunchIntent(intent: Intent?) {

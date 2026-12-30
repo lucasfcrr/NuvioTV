@@ -16,6 +16,7 @@ import com.squareup.moshi.Moshi
 import com.squareup.moshi.Types
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -27,6 +28,20 @@ private val Context.profileDataStore: DataStore<Preferences> by preferencesDataS
         emptyPreferences()
     }
 )
+
+internal fun startupCandidate(
+    ids: List<Int>,
+    selected: Int?,
+    fromHome: Boolean,
+    resume: Boolean,
+    local: Boolean,
+    rememberLast: Boolean
+): Int? {
+    // Keep the normal single-profile path. A Home link on a shared account needs a real pick.
+    if (ids.size == 1 && (local || !fromHome)) return ids.single()
+    if (!rememberLast && !resume && (!fromHome || local)) return null
+    return ids.singleOrNull { it == selected }
+}
 
 @Singleton
 class ProfileDataStore @Inject constructor(
@@ -71,6 +86,27 @@ class ProfileDataStore @Inject constructor(
 
     val startupSplashEnabled: Flow<Boolean> = dataStore.data.map { prefs ->
         prefs[startupSplashEnabledKey] ?: true
+    }
+
+    // Use one disk snapshot, never the initial ProfileManager placeholder.
+    internal suspend fun startupProfileId(fromHome: Boolean, resume: Boolean, local: Boolean): Int? {
+        val prefs = dataStore.data.first()
+        val json = prefs[profilesJsonKey]
+        val ids = if (json == null) {
+            // Only a signed-out installation has an implicit local primary profile.
+            if (!local) return null
+            listOf(defaultPrimaryProfile().id)
+        } else {
+            moshi.adapter<List<ProfileJson>>(profileListType).fromJson(json)?.map { it.id } ?: return null
+        }
+        return startupCandidate(
+            ids = ids,
+            selected = prefs[activeProfileIdKey]?.takeIf { prefs[hasEverSelectedProfileKey] == true },
+            fromHome = fromHome,
+            resume = resume,
+            local = local,
+            rememberLast = prefs[rememberLastProfileEnabledKey] == true
+        )
     }
 
     suspend fun setActiveProfile(id: Int) {
@@ -118,7 +154,8 @@ class ProfileDataStore @Inject constructor(
             current.removeAll { it.id == id }
             prefs[profilesJsonKey] = serializeProfiles(current)
             if ((prefs[activeProfileIdKey] ?: 1) == id) {
-                prefs[activeProfileIdKey] = 1
+                // activeProfileId still defaults to 1, but that is not an explicit selection.
+                prefs.remove(activeProfileIdKey)
             }
         }
     }
@@ -129,7 +166,7 @@ class ProfileDataStore @Inject constructor(
             prefs[profilesJsonKey] = serializeProfiles(normalizedProfiles)
             val activeId = prefs[activeProfileIdKey] ?: 1
             if (normalizedProfiles.none { it.id == activeId }) {
-                prefs[activeProfileIdKey] = 1
+                prefs.remove(activeProfileIdKey)
             }
         }
     }
